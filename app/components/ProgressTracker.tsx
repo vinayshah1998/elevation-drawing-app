@@ -27,6 +27,7 @@ const VIEW_LABELS: Record<ViewType, string> = {
   front: "Front Elevation",
   side: "Side Elevation",
   back: "Back Elevation",
+  top: "Top Elevation",
 };
 
 export default function ProgressTracker({
@@ -39,12 +40,13 @@ export default function ProgressTracker({
     front: false,
     side: false,
     back: false,
+    top: false,
   });
 
   return (
     <div className="space-y-4">
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-        {(["front", "side", "back"] as ViewType[]).map((view) => {
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+        {(["front", "side", "back", "top"] as ViewType[]).map((view) => {
           const vs = viewStatuses[view];
           return (
             <div key={view} className="border rounded-lg p-4 bg-white">
@@ -57,7 +59,7 @@ export default function ProgressTracker({
                 ) : (
                   <span className="inline-block w-4 h-4 border-2 border-blue-500 border-t-transparent rounded-full animate-spin" />
                 )}
-                <span className="text-sm text-gray-600">
+                <span className="text-sm text-gray-800">
                   {vs.status === "generating" &&
                     `Generating... (attempt ${vs.iteration}/${vs.maxIterations})`}
                   {vs.status === "validating" &&
@@ -109,8 +111,8 @@ export default function ProgressTracker({
             {crossValidationStatus === "validating" && (
               <>
                 <span className="inline-block w-4 h-4 border-2 border-blue-500 border-t-transparent rounded-full animate-spin" />
-                <span className="text-sm text-gray-600">
-                  Cross-validating all 3 views for consistency...
+                <span className="text-sm text-gray-800">
+                  Cross-validating all 4 views for consistency...
                 </span>
               </>
             )}
@@ -140,7 +142,7 @@ export default function ProgressTracker({
                   ))}
                 </ul>
               )}
-              <p className="text-xs text-gray-500 mt-1">
+              <p className="text-xs text-gray-700 mt-1">
                 Re-generating affected views...
               </p>
             </div>

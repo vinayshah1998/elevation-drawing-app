@@ -35,6 +35,7 @@ const EMPTY_DEBUG_LOGS: Record<ViewType, DebugLogEntry[]> = {
   front: [],
   side: [],
   back: [],
+  top: [],
 };
 
 export default function Home() {
@@ -59,6 +60,7 @@ export default function Home() {
     front: { ...DEFAULT_VIEW_STATUS },
     side: { ...DEFAULT_VIEW_STATUS },
     back: { ...DEFAULT_VIEW_STATUS },
+    top: { ...DEFAULT_VIEW_STATUS },
   });
 
   // Debug logs
@@ -80,6 +82,7 @@ export default function Home() {
     front: null,
     side: null,
     back: null,
+    top: null,
   });
   const [iteratingView, setIteratingView] = useState<ViewType | null>(null);
   const [feedbackView, setFeedbackView] = useState<ViewType | null>(null);
@@ -205,9 +208,10 @@ export default function Home() {
       front: { ...DEFAULT_VIEW_STATUS, maxIterations },
       side: { ...DEFAULT_VIEW_STATUS, maxIterations },
       back: { ...DEFAULT_VIEW_STATUS, maxIterations },
+      top: { ...DEFAULT_VIEW_STATUS, maxIterations },
     });
-    setResults({ front: null, side: null, back: null });
-    setDebugLogs({ front: [], side: [], back: [] });
+    setResults({ front: null, side: null, back: null, top: null });
+    setDebugLogs({ front: [], side: [], back: [], top: [] });
     setCrossValidationStatus("idle");
     setCrossValidationResult(null);
 
@@ -226,7 +230,7 @@ export default function Home() {
       let completedCount = 0;
       await processSSEStream(response, () => {
         completedCount++;
-        if (completedCount >= 3) {
+        if (completedCount >= 4) {
           // Don't transition to results yet — wait for cross-validation
         }
       });
@@ -292,8 +296,8 @@ export default function Home() {
 
   const handleStartOver = () => {
     setAppState("input");
-    setResults({ front: null, side: null, back: null });
-    setDebugLogs({ front: [], side: [], back: [] });
+    setResults({ front: null, side: null, back: null, top: null });
+    setDebugLogs({ front: [], side: [], back: [], top: [] });
     setCrossValidationStatus("idle");
     setCrossValidationResult(null);
   };
@@ -307,7 +311,7 @@ export default function Home() {
         <h1 className="text-xl font-bold text-gray-900">
           Elevation Drawing Generator
         </h1>
-        <p className="text-sm text-gray-500">
+        <p className="text-sm text-gray-700">
           Generate AI elevation drawings validated for dimensional accuracy
         </p>
       </header>
@@ -385,7 +389,7 @@ export default function Home() {
               <h2 className="text-lg font-semibold mb-1">
                 Generating Drawings
               </h2>
-              <p className="text-sm text-gray-500">
+              <p className="text-sm text-gray-700">
                 Each view is being generated and validated in parallel
               </p>
             </div>

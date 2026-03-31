@@ -18,7 +18,7 @@ export default function DebugPanel({ entries }: DebugPanelProps) {
 
   if (entries.length === 0) {
     return (
-      <p className="text-xs text-gray-400 italic">No debug logs yet.</p>
+      <p className="text-xs text-gray-600 italic">No debug logs yet.</p>
     );
   }
 
@@ -33,7 +33,7 @@ export default function DebugPanel({ entries }: DebugPanelProps) {
           >
             <div className="px-3 py-2 font-semibold text-gray-700 border-b border-gray-200 flex items-center justify-between">
               <span>Iteration {entry.iteration}</span>
-              <span className="text-gray-400 font-normal">
+              <span className="text-gray-600 font-normal">
                 {new Date(entry.timestamp).toLocaleTimeString()}
               </span>
             </div>
@@ -44,7 +44,7 @@ export default function DebugPanel({ entries }: DebugPanelProps) {
                 isOpen={expandedSections[`${prefix}-gen`]}
                 onToggle={() => toggleSection(`${prefix}-gen`)}
               >
-                <pre className="whitespace-pre-wrap break-words font-mono text-[11px] text-gray-600 max-h-60 overflow-auto p-2">
+                <pre className="whitespace-pre-wrap break-words font-mono text-[11px] text-gray-800 max-h-60 overflow-auto p-2">
                   {entry.generationPrompt}
                 </pre>
               </ExpandableSection>
@@ -54,7 +54,7 @@ export default function DebugPanel({ entries }: DebugPanelProps) {
                 isOpen={expandedSections[`${prefix}-val`]}
                 onToggle={() => toggleSection(`${prefix}-val`)}
               >
-                <pre className="whitespace-pre-wrap break-words font-mono text-[11px] text-gray-600 max-h-60 overflow-auto p-2">
+                <pre className="whitespace-pre-wrap break-words font-mono text-[11px] text-gray-800 max-h-60 overflow-auto p-2">
                   {entry.validationPrompt}
                 </pre>
               </ExpandableSection>
@@ -64,7 +64,7 @@ export default function DebugPanel({ entries }: DebugPanelProps) {
                 isOpen={expandedSections[`${prefix}-raw`]}
                 onToggle={() => toggleSection(`${prefix}-raw`)}
               >
-                <pre className="whitespace-pre-wrap break-words font-mono text-[11px] text-gray-600 max-h-60 overflow-auto p-2">
+                <pre className="whitespace-pre-wrap break-words font-mono text-[11px] text-gray-800 max-h-60 overflow-auto p-2">
                   {entry.rawValidationResponse}
                 </pre>
               </ExpandableSection>
@@ -151,10 +151,10 @@ function ExpandableSection({
     <div>
       <button
         onClick={onToggle}
-        className="w-full text-left px-3 py-1.5 hover:bg-gray-100 flex items-center justify-between text-gray-600"
+        className="w-full text-left px-3 py-1.5 hover:bg-gray-100 flex items-center justify-between text-gray-800"
       >
         <span>{label}</span>
-        <span className="text-gray-400">{isOpen ? "▾" : "▸"}</span>
+        <span className="text-gray-600">{isOpen ? "▾" : "▸"}</span>
       </button>
       {isOpen && <div className="border-t border-gray-100">{children}</div>}
     </div>

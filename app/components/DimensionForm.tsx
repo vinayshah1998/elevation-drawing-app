@@ -50,7 +50,7 @@ export default function DimensionForm({
 
       <div className="grid grid-cols-3 gap-3">
         <div>
-          <label className="block text-sm text-gray-500 mb-1">Width</label>
+          <label className="block text-sm text-gray-700 mb-1">Width</label>
           <input
             type="number"
             value={dimensions.width || ""}
@@ -61,7 +61,7 @@ export default function DimensionForm({
           />
         </div>
         <div>
-          <label className="block text-sm text-gray-500 mb-1">Height</label>
+          <label className="block text-sm text-gray-700 mb-1">Height</label>
           <input
             type="number"
             value={dimensions.height || ""}
@@ -72,7 +72,7 @@ export default function DimensionForm({
           />
         </div>
         <div>
-          <label className="block text-sm text-gray-500 mb-1">Depth</label>
+          <label className="block text-sm text-gray-700 mb-1">Depth</label>
           <input
             type="number"
             value={dimensions.depth || ""}
@@ -87,7 +87,7 @@ export default function DimensionForm({
       {Object.entries(dimensions.custom).map(([key, value]) => (
         <div key={key} className="flex gap-2 items-end">
           <div className="flex-1">
-            <label className="block text-sm text-gray-500 mb-1">Name</label>
+            <label className="block text-sm text-gray-700 mb-1">Name</label>
             <input
               type="text"
               value={key}
@@ -96,7 +96,7 @@ export default function DimensionForm({
             />
           </div>
           <div className="flex-1">
-            <label className="block text-sm text-gray-500 mb-1">
+            <label className="block text-sm text-gray-700 mb-1">
               Value (cm)
             </label>
             <input

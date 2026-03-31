@@ -9,6 +9,9 @@ function formatDimensions(dimensions: Dimensions, view: ViewType): string {
   } else if (view === "side") {
     lines.push(`- Overall Depth: ${dimensions.depth}cm`);
     lines.push(`- Overall Height: ${dimensions.height}cm`);
+  } else if (view === "top") {
+    lines.push(`- Overall Width: ${dimensions.width}cm`);
+    lines.push(`- Overall Depth: ${dimensions.depth}cm`);
   }
 
   for (const [key, value] of Object.entries(dimensions.custom)) {
@@ -23,6 +26,7 @@ const VIEW_DESCRIPTIONS: Record<ViewType, string> = {
     "Front elevation — looking directly at the front face. Show the full width and height.",
   side: "Side elevation — looking at the product from the side. Show the full depth and height.",
   back: "Back elevation — looking at the back face. Show the full width and height from behind.",
+  top: "Top elevation (plan view) — looking straight down from above. Show the full width and depth.",
 };
 
 // Issue 15: Format correction history with context per iteration
@@ -129,7 +133,7 @@ Pay special attention to these corrections. The dimension labels MUST exactly ma
     prompt += `\n\nCROSS-VIEW CONSISTENCY CORRECTIONS — HIGHEST PRIORITY:
 ${crossValidationCorrections.map((c) => `- ${c}`).join("\n")}
 
-These corrections come from comparing all 3 elevation views together. The views must be consistent with each other (matching heights, widths, and proportions).`;
+These corrections come from comparing all 4 elevation views together. The views must be consistent with each other (matching heights, widths, depths, and proportions).`;
   }
 
   if (humanFeedback) {
@@ -144,13 +148,14 @@ ${humanFeedback}`;
 - Use a large, bold sans-serif font for all dimension numbers (minimum equivalent of 24pt)
 - White/light background
 - Include a title at the bottom: "${productName} — ${view.charAt(0).toUpperCase() + view.slice(1)} Elevation"
+- Use subtle grayscale shading to convey depth, form, and surface texture
+- Do not let shading overlap or obscure any dimension labels or text
 - Professional technical drawing style suitable for client presentations`;
 
   // Issue 7: Negative constraints
   prompt += `\n\nDo NOT include:
 - Any dimensions not listed above
-- Shading, shadows, or gradients
-- Color (use black lines on white only)
+- Full color or bright colors (use black lines with grayscale shading only)
 - 3D perspective or isometric views
 - The product photograph itself`;
 
@@ -168,9 +173,12 @@ export function getValidationPrompt(
   if (view === "front" || view === "back") {
     allDims["Overall Width"] = dimensions.width;
     allDims["Overall Height"] = dimensions.height;
-  } else {
+  } else if (view === "side") {
     allDims["Overall Depth"] = dimensions.depth;
     allDims["Overall Height"] = dimensions.height;
+  } else if (view === "top") {
+    allDims["Overall Width"] = dimensions.width;
+    allDims["Overall Depth"] = dimensions.depth;
   }
 
   for (const [key, value] of Object.entries(dimensions.custom)) {
@@ -194,8 +202,8 @@ ${dimLines}`;
 
   // Issue 13: Specific instructions for human feedback
   if (humanFeedback) {
-    prompt += `\n\nThe user provided additional context: "${humanFeedback}"
-If this context mentions specific measurements, materials, or visual requirements, check whether the drawing reflects them. Include any discrepancies in "issues".`;
+    prompt += `\n\nThe user specifically requested: "${humanFeedback}"
+You MUST verify that this feedback was incorporated into the drawing. Check whether the drawing reflects the user's request — including visual, stylistic, or structural changes. If the drawing does NOT reflect the user's feedback, add a specific issue describing what is missing and set "passed" to false.`;
   }
 
   // Issue 12: OCR guidance for AI-generated text
@@ -226,7 +234,8 @@ Rules:
 - If a dimension label is present but shows the wrong value, include it in "issues"
 - If a dimension is missing entirely, include it in "missingDimensions"
 - Be strict: the numbers must match exactly
-- Ignore stylistic issues — only check dimensions and labels`;
+- Ignore minor stylistic issues UNLESS they violate specific requirements below
+- The drawing MUST include grayscale shading for depth and form. If the drawing is pure flat line art with zero shading, add "Drawing lacks grayscale shading for depth and form" to "issues" and set "passed" to false`;
 
   return prompt;
 }

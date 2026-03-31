@@ -9,11 +9,12 @@ export function getCrossValidationPrompt(
 ): string {
   return `You are a quality control reviewer for technical product elevation drawings.
 
-You are being shown 4 images:
+You are being shown 5 images:
 1. The original product photograph (reference)
 2. Front elevation drawing
 3. Side elevation drawing
 4. Back elevation drawing
+5. Top elevation drawing (plan/bird's-eye view)
 
 All drawings are of "${productName}" with these dimensions:
 - Width: ${dimensions.width}cm
@@ -24,11 +25,11 @@ ${Object.entries(dimensions.custom)
   .join("\n")}
 
 Your task is to check CROSS-VIEW CONSISTENCY:
-1. Height must match across all 3 views (front, side, back should all show the same height)
-2. Width must match between front and back views
-3. All 3 views must depict the same product with consistent proportions
-4. The drawings should be consistent with the original product photograph
-5. Depth in the side view should be consistent with the apparent depth visible in other views
+1. Height must match across front, side, and back views (all should show the same height)
+2. Width must match between front, back, and top views
+3. Depth must match between side and top views
+4. All 4 views must depict the same product with consistent proportions
+5. The drawings should be consistent with the original product photograph
 
 Respond with ONLY valid JSON (no markdown, no code fences):
 {
@@ -42,7 +43,7 @@ Respond with ONLY valid JSON (no markdown, no code fences):
 Rules:
 - "passed" is true ONLY if all views are mutually consistent
 - "overallIssues" lists any cross-view inconsistencies found
-- "perViewCorrections" maps view names ("front", "side", "back") to specific corrections needed for that view. Only include views that need corrections.
+- "perViewCorrections" maps view names ("front", "side", "back", "top") to specific corrections needed for that view. Only include views that need corrections.
 - Focus on dimensional consistency and product identity — ignore minor stylistic differences between views`;
 }
 
@@ -51,6 +52,7 @@ export async function crossValidateViews(
   frontBase64: string,
   sideBase64: string,
   backBase64: string,
+  topBase64: string,
   prompt: string
 ): Promise<{ result: CrossValidationResult; rawResponse: string }> {
   const message = await anthropic.messages.create({
@@ -109,6 +111,18 @@ export async function crossValidateViews(
             text: "Back elevation drawing:",
           },
           {
+            type: "image",
+            source: {
+              type: "base64",
+              media_type: "image/png",
+              data: topBase64,
+            },
+          },
+          {
+            type: "text",
+            text: "Top elevation drawing:",
+          },
+          {
             type: "text",
             text: prompt,
           },
@@ -154,7 +168,7 @@ function normalizeCrossValidationResult(
   const perViewCorrections: Partial<Record<ViewType, string[]>> = {};
   if (raw.perViewCorrections && typeof raw.perViewCorrections === "object") {
     const pvc = raw.perViewCorrections as Record<string, unknown>;
-    for (const view of ["front", "side", "back"] as ViewType[]) {
+    for (const view of ["front", "side", "back", "top"] as ViewType[]) {
       if (Array.isArray(pvc[view])) {
         perViewCorrections[view] = (pvc[view] as unknown[]).map(String);
       }

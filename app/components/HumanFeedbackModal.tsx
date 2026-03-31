@@ -7,6 +7,7 @@ const VIEW_LABELS: Record<ViewType, string> = {
   front: "Front Elevation",
   side: "Side Elevation",
   back: "Back Elevation",
+  top: "Top Elevation",
 };
 
 interface HumanFeedbackModalProps {
@@ -28,7 +29,7 @@ export default function HumanFeedbackModal({
         <h2 className="text-lg font-semibold mb-1">
           Feedback for {VIEW_LABELS[view]}
         </h2>
-        <p className="text-sm text-gray-500 mb-4">
+        <p className="text-sm text-gray-700 mb-4">
           Provide additional measurements, material details, or corrections.
           This will be used in the next generation.
         </p>

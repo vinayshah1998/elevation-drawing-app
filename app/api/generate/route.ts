@@ -52,7 +52,7 @@ export async function POST(request: NextRequest) {
         );
       }
 
-      const views: ViewType[] = ["front", "side", "back"];
+      const views: ViewType[] = ["front", "side", "back", "top"];
       const maxOuterIterations = 2;
 
       try {
@@ -60,6 +60,7 @@ export async function POST(request: NextRequest) {
           front: null,
           side: null,
           back: null,
+          top: null,
         };
 
         for (
@@ -118,6 +119,7 @@ export async function POST(request: NextRequest) {
             viewResults.front!.imageBase64,
             viewResults.side!.imageBase64,
             viewResults.back!.imageBase64,
+            viewResults.top!.imageBase64,
             crossPrompt
           );
 
@@ -196,6 +198,7 @@ export async function POST(request: NextRequest) {
                 viewResults.front!.imageBase64,
                 viewResults.side!.imageBase64,
                 viewResults.back!.imageBase64,
+                viewResults.top!.imageBase64,
                 crossPrompt
               );
 

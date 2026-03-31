@@ -18,7 +18,7 @@ export default function ResultsDisplay({
   iteratingView,
   debugLogs,
 }: ResultsDisplayProps) {
-  const completedViews = (["front", "side", "back"] as ViewType[]).filter(
+  const completedViews = (["front", "side", "back", "top"] as ViewType[]).filter(
     (v) => results[v] !== null
   );
 
@@ -46,7 +46,7 @@ export default function ResultsDisplay({
         </button>
       </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
         {completedViews.map((view) => {
           const result = results[view]!;
           return (

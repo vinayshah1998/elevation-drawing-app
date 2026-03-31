@@ -64,15 +64,15 @@ export default function ImageUpload({
             alt="Product preview"
             className="max-h-48 mx-auto rounded"
           />
-          <p className="text-sm text-gray-500">Click or drag to replace</p>
+          <p className="text-sm text-gray-700">Click or drag to replace</p>
         </div>
       ) : (
         <div className="space-y-2">
-          <div className="text-4xl text-gray-400">+</div>
-          <p className="text-gray-600 font-medium">
+          <div className="text-4xl text-gray-600">+</div>
+          <p className="text-gray-800 font-medium">
             Drop product image here or click to browse
           </p>
-          <p className="text-sm text-gray-400">PNG, JPG, WebP</p>
+          <p className="text-sm text-gray-600">PNG, JPG, WebP</p>
         </div>
       )}
     </div>

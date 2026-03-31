@@ -16,6 +16,7 @@ const VIEW_LABELS: Record<ViewType, string> = {
   front: "Front Elevation",
   side: "Side Elevation",
   back: "Back Elevation",
+  top: "Top Elevation",
 };
 
 export default function ViewCard({
@@ -49,7 +50,7 @@ export default function ViewCard({
               &#9888; Issues remain
             </span>
           )}
-          <span className="text-xs text-gray-500">
+          <span className="text-xs text-gray-700">
             {result.iterations} iteration{result.iterations > 1 ? "s" : ""}
           </span>
         </div>
@@ -57,11 +58,13 @@ export default function ViewCard({
 
       {result.imageBase64 && (
         <div className="p-4">
-          <img
-            src={`data:image/png;base64,${result.imageBase64}`}
-            alt={`${result.view} elevation`}
-            className="w-full rounded border"
-          />
+          <div className="aspect-[2/3] w-full overflow-hidden rounded border bg-white">
+            <img
+              src={`data:image/png;base64,${result.imageBase64}`}
+              alt={`${result.view} elevation`}
+              className="w-full h-full object-contain"
+            />
+          </div>
         </div>
       )}
 
@@ -113,7 +116,7 @@ export default function ViewCard({
                 <p className="font-medium text-gray-700 mb-1">Labels found:</p>
                 <table className="w-full text-xs">
                   <thead>
-                    <tr className="text-left text-gray-500">
+                    <tr className="text-left text-gray-700">
                       <th className="pb-1">Label</th>
                       <th className="pb-1">In Drawing</th>
                       <th className="pb-1">Expected</th>

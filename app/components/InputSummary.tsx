@@ -28,7 +28,7 @@ export default function InputSummary({
         <p className="font-semibold text-gray-800 text-sm truncate">
           {productName}
         </p>
-        <p className="text-xs text-gray-500 mt-0.5">
+        <p className="text-xs text-gray-700 mt-0.5">
           {dimensions.width} &times; {dimensions.height} &times;{" "}
           {dimensions.depth} cm
         </p>
@@ -37,7 +37,7 @@ export default function InputSummary({
             {customEntries.map(([key, value]) => (
               <span
                 key={key}
-                className="inline-block bg-gray-200 text-gray-600 text-[11px] px-1.5 py-0.5 rounded"
+                className="inline-block bg-gray-200 text-gray-800 text-[11px] px-1.5 py-0.5 rounded"
               >
                 {key}: {value}cm
               </span>

@@ -27,7 +27,7 @@ export interface ViewResult {
   iterations: number;
 }
 
-export type ViewType = "front" | "side" | "back";
+export type ViewType = "front" | "side" | "back" | "top";
 
 export interface DebugLogEntry {
   iteration: number;
