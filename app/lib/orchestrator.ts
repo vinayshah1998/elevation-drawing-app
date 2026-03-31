@@ -12,7 +12,8 @@ export async function processView(
   onEvent: (event: SSEEvent) => void,
   humanFeedback?: string
 ): Promise<ViewResult> {
-  let corrections: string[] | undefined;
+  // Issue 15: Maintain running correction history across all iterations
+  const correctionHistory: { iteration: number; issues: string[] }[] = [];
   let lastImageBase64 = "";
   let lastValidation = {
     passed: false,
@@ -34,8 +35,9 @@ export async function processView(
       view,
       productName,
       dimensions,
-      corrections,
-      humanFeedback
+      undefined, // single corrections param unused when history provided
+      humanFeedback,
+      correctionHistory.length > 0 ? correctionHistory : undefined
     );
 
     try {
@@ -97,24 +99,27 @@ export async function processView(
       };
     }
 
-    // Not passed — prepare corrections for next iteration
-    onEvent({
-      view,
-      status: "issues_found",
-      iteration,
-      maxIterations,
-      issues: [
-        ...lastValidation.issues,
-        ...lastValidation.missingDimensions.map((d) => `Missing dimension: ${d}`),
-      ],
-    });
-
-    corrections = [
+    // Not passed — collect all issues for this iteration
+    const iterationIssues = [
       ...lastValidation.issues,
       ...lastValidation.missingDimensions.map(
         (d) => `The dimension "${d}" was missing — it MUST be labeled in the drawing`
       ),
     ];
+
+    onEvent({
+      view,
+      status: "issues_found",
+      iteration,
+      maxIterations,
+      issues: iterationIssues,
+    });
+
+    // Issue 15: Accumulate corrections across iterations
+    correctionHistory.push({
+      iteration,
+      issues: iterationIssues,
+    });
   }
 
   // Max iterations reached without passing

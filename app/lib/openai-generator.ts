@@ -17,6 +17,8 @@ export async function generateElevation(
     n: 1,
     size: "1024x1536",
     quality: "high",
+    // Issue 8: Explicit low fidelity — we want a new drawing, not a faithful edit
+    input_fidelity: "low",
   });
 
   const b64 = response.data?.[0]?.b64_json;

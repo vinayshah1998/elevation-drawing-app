@@ -7,6 +7,7 @@ export async function validateDrawing(
   drawingBase64: string,
   validationPrompt: string
 ): Promise<ValidationResult> {
+  // Issue 14: Use assistant prefill for reliable JSON output
   const message = await anthropic.messages.create({
     model: "claude-sonnet-4-20250514",
     max_tokens: 2048,
@@ -28,14 +29,19 @@ export async function validateDrawing(
           },
         ],
       },
+      {
+        role: "assistant",
+        content: "{",
+      },
     ],
   });
 
-  const responseText =
+  const rawText =
     message.content[0].type === "text" ? message.content[0].text : "";
+  // Prepend the "{" that was used as assistant prefill
+  const responseText = "{" + rawText;
 
   try {
-    // Try direct parse first
     const parsed = JSON.parse(responseText);
     return normalizeValidationResult(parsed);
   } catch {
@@ -45,7 +51,6 @@ export async function validateDrawing(
       const parsed = JSON.parse(jsonMatch[0]);
       return normalizeValidationResult(parsed);
     }
-    // If we can't parse, treat as a failure
     return {
       passed: false,
       labelsFound: [],

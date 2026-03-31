@@ -25,44 +25,126 @@ const VIEW_DESCRIPTIONS: Record<ViewType, string> = {
   back: "Back elevation — looking at the back face. Show the full width and height from behind.",
 };
 
+// Issue 15: Format correction history with context per iteration
+function formatCorrectionHistory(
+  correctionHistory: { iteration: number; issues: string[] }[]
+): string {
+  if (correctionHistory.length === 0) return "";
+
+  const sections: string[] = [];
+
+  for (const entry of correctionHistory) {
+    const isLatest = entry === correctionHistory[correctionHistory.length - 1];
+    if (isLatest) {
+      sections.push(
+        `Issues from attempt ${entry.iteration} (MUST fix now):\n${entry.issues.map((i) => `  - ${i}`).join("\n")}`
+      );
+    } else {
+      sections.push(
+        `Issues from attempt ${entry.iteration} (should already be fixed — do NOT re-introduce):\n${entry.issues.map((i) => `  - ${i}`).join("\n")}`
+      );
+    }
+  }
+
+  return sections.join("\n\n");
+}
+
+// Issue 16: Detect persistent issues and add escalation prefix
+function escalatePersistentIssues(
+  correctionHistory: { iteration: number; issues: string[] }[]
+): string[] {
+  if (correctionHistory.length < 3) return [];
+
+  const issueCounts: Record<string, number> = {};
+  for (const entry of correctionHistory) {
+    for (const issue of entry.issues) {
+      const key = issue.toLowerCase();
+      issueCounts[key] = (issueCounts[key] || 0) + 1;
+    }
+  }
+
+  return Object.entries(issueCounts)
+    .filter(([, count]) => count >= 3)
+    .map(
+      ([issue]) =>
+        `THIS ISSUE HAS FAILED TO BE FIXED ${issueCounts[issue]} TIMES. PRIORITIZE THIS ABOVE ALL ELSE: ${issue}`
+    );
+}
+
 export function getGenerationPrompt(
   view: ViewType,
   productName: string,
   dimensions: Dimensions,
   corrections?: string[],
-  humanFeedback?: string
+  humanFeedback?: string,
+  correctionHistory?: { iteration: number; issues: string[] }[]
 ): string {
   const dimText = formatDimensions(dimensions, view);
   const viewDesc = VIEW_DESCRIPTIONS[view];
 
-  let prompt = `You are a technical product illustrator. Using the provided product photo as reference, create a clean ${view} elevation drawing in a hand-sketched architectural style.
+  // Issue 3: Explicit instruction to create NEW drawing
+  let prompt = `IMPORTANT: Create a completely NEW technical line drawing from scratch. Do NOT annotate, modify, or overlay anything on the product photograph. The photo is reference only — use it to understand the product's shape and proportions, then draw a new 2D elevation.
 
-Product: ${productName}
+You are a technical product illustrator. Using the provided product photo as reference, create a ${view} elevation drawing of "${productName}".
+
 View: ${viewDesc}
 
-The drawing MUST include these exact dimensions as labeled dimension lines with arrows at both ends:
+This must be a flat 2D orthographic projection — no perspective, no vanishing points, no 3D effects. As if the product were pressed flat against a wall and traced.
+
+CRITICAL — DIMENSION LABEL REQUIREMENTS:
+- Every dimension label must show the EXACT number followed by "mm" (e.g., "${dimensions.width}mm")
+- Numbers must be large, bold, and perfectly readable with zero ambiguity
+- Place dimension text OUTSIDE the drawing outline, not overlapping any lines
+- Use horizontal text only (no rotated/vertical text)
+- Each dimension line must have arrows at both ends pointing to the measured extent
+- Leave clear white space around each number
+
+The drawing MUST include these exact dimensions as labeled dimension lines:
 ${dimText}
 
-Style requirements:
-- Clean line drawing with a hand-sketched quality (not photorealistic)
-- White/light background
-- Dimension lines with arrows at both ends and clear measurement labels
-- All measurements must be labeled in millimeters (mm)
-- Labels in a clean sans-serif font, large enough to read clearly
-- Include a title at the bottom: "${productName} — ${view.charAt(0).toUpperCase() + view.slice(1)} Elevation"
-- Professional technical drawing style suitable for client presentations`;
+Only label dimensions that are visible/measurable from this viewing angle. If a custom dimension cannot be shown from this view, omit it.`;
+
+  // Issue 6: Corrections BEFORE style requirements for higher weight
+  if (correctionHistory && correctionHistory.length > 0) {
+    // Issue 16: Escalate persistent issues
+    const escalated = escalatePersistentIssues(correctionHistory);
+    if (escalated.length > 0) {
+      prompt += `\n\n${escalated.join("\n")}`;
+    }
+
+    prompt += `\n\nMANDATORY CORRECTIONS — HIGHEST PRIORITY:
+${formatCorrectionHistory(correctionHistory)}
+
+Pay special attention to these corrections. The dimension labels MUST exactly match the values specified above.`;
+  } else if (corrections && corrections.length > 0) {
+    // Fallback for single-iteration mode (iterate endpoint)
+    prompt += `\n\nMANDATORY CORRECTIONS — HIGHEST PRIORITY:
+${corrections.map((c) => `- ${c}`).join("\n")}
+
+Pay special attention to these corrections. The dimension labels MUST exactly match the values specified above.`;
+  }
 
   if (humanFeedback) {
     prompt += `\n\nADDITIONAL REQUIREMENTS FROM USER:
 ${humanFeedback}`;
   }
 
-  if (corrections && corrections.length > 0) {
-    prompt += `\n\nCRITICAL CORRECTIONS from previous attempt — you MUST fix these:
-${corrections.map((c) => `- ${c}`).join("\n")}
+  // Issue 1: Split hand-sketched lines from crisp text
+  prompt += `\n\nStyle requirements:
+- The product outline and structural lines should have a clean, slightly hand-drawn quality
+- ALL text, numbers, and dimension labels must be CRISP, BOLD, and perfectly legible — as if typed, not hand-drawn
+- Use a large, bold sans-serif font for all dimension numbers (minimum equivalent of 24pt)
+- White/light background
+- Include a title at the bottom: "${productName} — ${view.charAt(0).toUpperCase() + view.slice(1)} Elevation"
+- Professional technical drawing style suitable for client presentations`;
 
-Pay special attention to these corrections. The dimension labels MUST exactly match the values specified above.`;
-  }
+  // Issue 7: Negative constraints
+  prompt += `\n\nDo NOT include:
+- Any dimensions not listed above
+- Shading, shadows, or gradients
+- Color (use black lines on white only)
+- 3D perspective or isometric views
+- The product photograph itself`;
 
   return prompt;
 }
@@ -91,24 +173,44 @@ export function getValidationPrompt(
     .map(([k, v]) => `- ${k}: ${v}mm`)
     .join("\n");
 
+  // Issue 10: Check if image is actually a drawing
   let prompt = `You are a quality control reviewer for technical product drawings.
+
+FIRST: Verify that this image is a technical elevation/line drawing (not a photograph, not a 3D render, not abstract art). If it is NOT a technical drawing, respond with:
+{"passed": false, "labelsFound": [], "issues": ["Image is not a technical elevation drawing — it appears to be a photograph or non-technical image"], "missingDimensions": []}
 
 I am showing you a ${view} elevation drawing of "${productName}". Your job is to read every dimension label visible in the drawing and verify it against the ground truth dimensions provided below.
 
 Ground truth dimensions:
-${dimLines}
+${dimLines}`;
 
-${humanFeedback ? `Additional context from user: ${humanFeedback}\n` : ""}
-Analyze the drawing carefully and respond with ONLY valid JSON in this exact format (no markdown, no code fences):
+  // Issue 13: Specific instructions for human feedback
+  if (humanFeedback) {
+    prompt += `\n\nThe user provided additional context: "${humanFeedback}"
+If this context mentions specific measurements, materials, or visual requirements, check whether the drawing reflects them. Include any discrepancies in "issues".`;
+  }
+
+  // Issue 12: OCR guidance for AI-generated text
+  prompt += `\n\nNote: This drawing was AI-generated, so text may be slightly imperfect. Read each number as carefully as possible. If a digit is ambiguous (could be "8" or "6"), note the ambiguity in "issues" and treat it as incorrect.`;
+
+  // Issue 11: Label name matching flexibility
+  prompt += `\n\nLabel matching rules:
+- Match dimensions by their meaning, not exact label text. "Width", "Overall Width", "Total Width", or "W" all refer to the same dimension.
+- The NUMBER must match exactly. The label text can vary.
+- If a dimension is shown with arrows and the correct number but no text label, count it as present and correct.`;
+
+  // Issue 9: Concrete JSON example (not "true or false")
+  prompt += `\n\nAnalyze the drawing carefully and respond with ONLY valid JSON in this exact format (no markdown, no code fences):
 {
-  "passed": true or false,
+  "passed": false,
   "labelsFound": [
-    {"label": "Overall Width", "valueInDrawing": "800mm", "expected": "800mm", "correct": true}
+    {"label": "Overall Width", "valueInDrawing": "800mm", "expected": "800mm", "correct": true},
+    {"label": "Overall Height", "valueInDrawing": "950mm", "expected": "1000mm", "correct": false}
   ],
   "issues": [
-    "Description of each issue found"
+    "Overall Height shows 950mm but should be 1000mm"
   ],
-  "missingDimensions": ["list of expected dimensions not labeled in the drawing"]
+  "missingDimensions": ["Overall Depth"]
 }
 
 Rules:
