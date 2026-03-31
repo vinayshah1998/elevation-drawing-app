@@ -6,7 +6,15 @@ import DimensionForm from "./components/DimensionForm";
 import ProgressTracker from "./components/ProgressTracker";
 import ResultsDisplay from "./components/ResultsDisplay";
 import HumanFeedbackModal from "./components/HumanFeedbackModal";
-import { Dimensions, ViewType, ViewResult, SSEEvent } from "./lib/types";
+import InputSummary from "./components/InputSummary";
+import {
+  Dimensions,
+  ViewType,
+  ViewResult,
+  SSEEvent,
+  DebugLogEntry,
+  CrossValidationResult,
+} from "./lib/types";
 
 type AppState = "input" | "processing" | "results";
 
@@ -21,6 +29,12 @@ const DEFAULT_VIEW_STATUS: ViewStatus = {
   status: "generating",
   iteration: 0,
   maxIterations: 10,
+};
+
+const EMPTY_DEBUG_LOGS: Record<ViewType, DebugLogEntry[]> = {
+  front: [],
+  side: [],
+  back: [],
 };
 
 export default function Home() {
@@ -46,6 +60,18 @@ export default function Home() {
     side: { ...DEFAULT_VIEW_STATUS },
     back: { ...DEFAULT_VIEW_STATUS },
   });
+
+  // Debug logs
+  const [debugLogs, setDebugLogs] = useState<Record<ViewType, DebugLogEntry[]>>(
+    { ...EMPTY_DEBUG_LOGS }
+  );
+
+  // Cross-validation state
+  const [crossValidationStatus, setCrossValidationStatus] = useState<
+    "idle" | "validating" | "passed" | "failed"
+  >("idle");
+  const [crossValidationResult, setCrossValidationResult] =
+    useState<CrossValidationResult | null>(null);
 
   // Results state
   const [results, setResults] = useState<
@@ -100,25 +126,66 @@ export default function Home() {
           try {
             const event: SSEEvent = JSON.parse(line.slice(6));
 
+            // Handle cross-validation events (no view)
+            if (
+              event.status === "cross_validating" ||
+              event.status === "cross_validation_passed" ||
+              event.status === "cross_validation_failed"
+            ) {
+              if (event.status === "cross_validating") {
+                setCrossValidationStatus("validating");
+              } else if (event.status === "cross_validation_passed") {
+                setCrossValidationStatus("passed");
+                if (event.crossValidation) {
+                  setCrossValidationResult(event.crossValidation);
+                }
+              } else if (event.status === "cross_validation_failed") {
+                setCrossValidationStatus("failed");
+                if (event.crossValidation) {
+                  setCrossValidationResult(event.crossValidation);
+                }
+              }
+              continue;
+            }
+
+            // Per-view events require event.view
+            if (!event.view) continue;
+
+            // Handle debug log entries
+            if (event.status === "debug_log" && event.debugEntry) {
+              setDebugLogs((prev) => ({
+                ...prev,
+                [event.view!]: [...prev[event.view!], event.debugEntry!],
+              }));
+              continue;
+            }
+
             setViewStatuses((prev) => ({
               ...prev,
-              [event.view]: {
+              [event.view!]: {
                 status: event.status,
-                iteration: event.iteration || prev[event.view].iteration,
+                iteration: event.iteration || prev[event.view!].iteration,
                 maxIterations:
-                  event.maxIterations || prev[event.view].maxIterations,
+                  event.maxIterations || prev[event.view!].maxIterations,
                 issues: event.issues,
               },
             }));
 
-            if (event.status === "complete" && event.image && event.validation) {
+            if (
+              event.status === "complete" &&
+              event.image &&
+              event.validation
+            ) {
               const viewResult: ViewResult = {
                 view: event.view,
                 imageBase64: event.image,
                 validation: event.validation,
                 iterations: event.iterations || 0,
               };
-              setResults((prev) => ({ ...prev, [event.view]: viewResult }));
+              setResults((prev) => ({
+                ...prev,
+                [event.view!]: viewResult,
+              }));
               onComplete?.(event.view, viewResult);
             }
           } catch {
@@ -140,6 +207,9 @@ export default function Home() {
       back: { ...DEFAULT_VIEW_STATUS, maxIterations },
     });
     setResults({ front: null, side: null, back: null });
+    setDebugLogs({ front: [], side: [], back: [] });
+    setCrossValidationStatus("idle");
+    setCrossValidationResult(null);
 
     const formData = new FormData();
     formData.append("image", imageFile);
@@ -157,11 +227,11 @@ export default function Home() {
       await processSSEStream(response, () => {
         completedCount++;
         if (completedCount >= 3) {
-          setAppState("results");
+          // Don't transition to results yet — wait for cross-validation
         }
       });
 
-      // If stream ends but we didn't get all 3, still show results
+      // Stream ended, show results
       setAppState("results");
     } catch (err) {
       console.error("Generation failed:", err);
@@ -223,6 +293,9 @@ export default function Home() {
   const handleStartOver = () => {
     setAppState("input");
     setResults({ front: null, side: null, back: null });
+    setDebugLogs({ front: [], side: [], back: [] });
+    setCrossValidationStatus("idle");
+    setCrossValidationResult(null);
   };
 
   const isFormValid =
@@ -303,6 +376,11 @@ export default function Home() {
 
         {appState === "processing" && (
           <div className="space-y-6">
+            <InputSummary
+              productName={productName}
+              imagePreview={imagePreview}
+              dimensions={dimensions}
+            />
             <div className="text-center">
               <h2 className="text-lg font-semibold mb-1">
                 Generating Drawings
@@ -311,17 +389,28 @@ export default function Home() {
                 Each view is being generated and validated in parallel
               </p>
             </div>
-            <ProgressTracker viewStatuses={viewStatuses} />
+            <ProgressTracker
+              viewStatuses={viewStatuses}
+              debugLogs={debugLogs}
+              crossValidationStatus={crossValidationStatus}
+              crossValidationResult={crossValidationResult}
+            />
           </div>
         )}
 
         {appState === "results" && (
           <div className="space-y-6">
+            <InputSummary
+              productName={productName}
+              imagePreview={imagePreview}
+              dimensions={dimensions}
+            />
             <ResultsDisplay
               results={results}
               onIterate={handleIterate}
               onFeedback={(view) => setFeedbackView(view)}
               iteratingView={iteratingView}
+              debugLogs={debugLogs}
             />
             <div className="text-center">
               <button

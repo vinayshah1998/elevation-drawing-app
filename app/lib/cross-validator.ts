@@ -1,0 +1,171 @@
+import Anthropic from "@anthropic-ai/sdk";
+import { Dimensions, CrossValidationResult, ViewType } from "./types";
+
+const anthropic = new Anthropic();
+
+export function getCrossValidationPrompt(
+  productName: string,
+  dimensions: Dimensions
+): string {
+  return `You are a quality control reviewer for technical product elevation drawings.
+
+You are being shown 4 images:
+1. The original product photograph (reference)
+2. Front elevation drawing
+3. Side elevation drawing
+4. Back elevation drawing
+
+All drawings are of "${productName}" with these dimensions:
+- Width: ${dimensions.width}cm
+- Height: ${dimensions.height}cm
+- Depth: ${dimensions.depth}cm
+${Object.entries(dimensions.custom)
+  .map(([k, v]) => `- ${k}: ${v}cm`)
+  .join("\n")}
+
+Your task is to check CROSS-VIEW CONSISTENCY:
+1. Height must match across all 3 views (front, side, back should all show the same height)
+2. Width must match between front and back views
+3. All 3 views must depict the same product with consistent proportions
+4. The drawings should be consistent with the original product photograph
+5. Depth in the side view should be consistent with the apparent depth visible in other views
+
+Respond with ONLY valid JSON (no markdown, no code fences):
+{
+  "passed": false,
+  "overallIssues": ["Heights don't match: front shows 100cm but side shows 95cm"],
+  "perViewCorrections": {
+    "side": ["Height must be 100cm to match front and back views"]
+  }
+}
+
+Rules:
+- "passed" is true ONLY if all views are mutually consistent
+- "overallIssues" lists any cross-view inconsistencies found
+- "perViewCorrections" maps view names ("front", "side", "back") to specific corrections needed for that view. Only include views that need corrections.
+- Focus on dimensional consistency and product identity — ignore minor stylistic differences between views`;
+}
+
+export async function crossValidateViews(
+  productImageBase64: string,
+  frontBase64: string,
+  sideBase64: string,
+  backBase64: string,
+  prompt: string
+): Promise<{ result: CrossValidationResult; rawResponse: string }> {
+  const message = await anthropic.messages.create({
+    model: "claude-sonnet-4-20250514",
+    max_tokens: 2048,
+    messages: [
+      {
+        role: "user",
+        content: [
+          {
+            type: "image",
+            source: {
+              type: "base64",
+              media_type: "image/png",
+              data: productImageBase64,
+            },
+          },
+          {
+            type: "text",
+            text: "Original product photo (reference):",
+          },
+          {
+            type: "image",
+            source: {
+              type: "base64",
+              media_type: "image/png",
+              data: frontBase64,
+            },
+          },
+          {
+            type: "text",
+            text: "Front elevation drawing:",
+          },
+          {
+            type: "image",
+            source: {
+              type: "base64",
+              media_type: "image/png",
+              data: sideBase64,
+            },
+          },
+          {
+            type: "text",
+            text: "Side elevation drawing:",
+          },
+          {
+            type: "image",
+            source: {
+              type: "base64",
+              media_type: "image/png",
+              data: backBase64,
+            },
+          },
+          {
+            type: "text",
+            text: "Back elevation drawing:",
+          },
+          {
+            type: "text",
+            text: prompt,
+          },
+        ],
+      },
+      {
+        role: "assistant",
+        content: "{",
+      },
+    ],
+  });
+
+  const rawText =
+    message.content[0].type === "text" ? message.content[0].text : "";
+  const responseText = "{" + rawText;
+
+  try {
+    const parsed = JSON.parse(responseText);
+    return { result: normalizeCrossValidationResult(parsed), rawResponse: responseText };
+  } catch {
+    const jsonMatch = responseText.match(/\{[\s\S]*\}/);
+    if (jsonMatch) {
+      const parsed = JSON.parse(jsonMatch[0]);
+      return { result: normalizeCrossValidationResult(parsed), rawResponse: responseText };
+    }
+    return {
+      result: {
+        passed: false,
+        overallIssues: [
+          "Could not parse cross-validation response: " +
+            responseText.slice(0, 200),
+        ],
+        perViewCorrections: {},
+      },
+      rawResponse: responseText,
+    };
+  }
+}
+
+function normalizeCrossValidationResult(
+  raw: Record<string, unknown>
+): CrossValidationResult {
+  const perViewCorrections: Partial<Record<ViewType, string[]>> = {};
+  if (raw.perViewCorrections && typeof raw.perViewCorrections === "object") {
+    const pvc = raw.perViewCorrections as Record<string, unknown>;
+    for (const view of ["front", "side", "back"] as ViewType[]) {
+      if (Array.isArray(pvc[view])) {
+        perViewCorrections[view] = (pvc[view] as unknown[]).map(String);
+      }
+    }
+  }
+
+  return {
+    passed: Boolean(raw.passed),
+    overallIssues: Array.isArray(raw.overallIssues)
+      ? raw.overallIssues.map(String)
+      : [],
+    perViewCorrections,
+  };
+}

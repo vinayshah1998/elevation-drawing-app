@@ -6,7 +6,7 @@ const anthropic = new Anthropic();
 export async function validateDrawing(
   drawingBase64: string,
   validationPrompt: string
-): Promise<ValidationResult> {
+): Promise<{ result: ValidationResult; rawResponse: string }> {
   // Issue 14: Use assistant prefill for reliable JSON output
   const message = await anthropic.messages.create({
     model: "claude-sonnet-4-20250514",
@@ -43,22 +43,25 @@ export async function validateDrawing(
 
   try {
     const parsed = JSON.parse(responseText);
-    return normalizeValidationResult(parsed);
+    return { result: normalizeValidationResult(parsed), rawResponse: responseText };
   } catch {
     // Try to extract JSON from the response
     const jsonMatch = responseText.match(/\{[\s\S]*\}/);
     if (jsonMatch) {
       const parsed = JSON.parse(jsonMatch[0]);
-      return normalizeValidationResult(parsed);
+      return { result: normalizeValidationResult(parsed), rawResponse: responseText };
     }
     return {
-      passed: false,
-      labelsFound: [],
-      issues: [
-        "Could not parse validation response. Raw response: " +
-          responseText.slice(0, 200),
-      ],
-      missingDimensions: [],
+      result: {
+        passed: false,
+        labelsFound: [],
+        issues: [
+          "Could not parse validation response. Raw response: " +
+            responseText.slice(0, 200),
+        ],
+        missingDimensions: [],
+      },
+      rawResponse: responseText,
     };
   }
 }

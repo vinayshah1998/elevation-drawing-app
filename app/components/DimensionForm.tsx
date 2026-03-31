@@ -12,7 +12,7 @@ export default function DimensionForm({
   onChange,
 }: DimensionFormProps) {
   const updateField = (field: "width" | "height" | "depth", value: string) => {
-    onChange({ ...dimensions, [field]: parseInt(value) || 0 });
+    onChange({ ...dimensions, [field]: parseFloat(value) || 0 });
   };
 
   const addCustom = () => {
@@ -34,7 +34,7 @@ export default function DimensionForm({
   const updateCustomValue = (key: string, value: string) => {
     onChange({
       ...dimensions,
-      custom: { ...dimensions.custom, [key]: parseInt(value) || 0 },
+      custom: { ...dimensions.custom, [key]: parseFloat(value) || 0 },
     });
   };
 
@@ -46,7 +46,7 @@ export default function DimensionForm({
 
   return (
     <div className="space-y-4">
-      <h3 className="font-semibold text-gray-700">Dimensions (mm)</h3>
+      <h3 className="font-semibold text-gray-700">Dimensions (cm)</h3>
 
       <div className="grid grid-cols-3 gap-3">
         <div>
@@ -55,7 +55,8 @@ export default function DimensionForm({
             type="number"
             value={dimensions.width || ""}
             onChange={(e) => updateField("width", e.target.value)}
-            placeholder="mm"
+            placeholder="cm"
+            step="0.1"
             className="w-full border rounded px-3 py-2 text-sm"
           />
         </div>
@@ -65,7 +66,8 @@ export default function DimensionForm({
             type="number"
             value={dimensions.height || ""}
             onChange={(e) => updateField("height", e.target.value)}
-            placeholder="mm"
+            placeholder="cm"
+            step="0.1"
             className="w-full border rounded px-3 py-2 text-sm"
           />
         </div>
@@ -75,7 +77,8 @@ export default function DimensionForm({
             type="number"
             value={dimensions.depth || ""}
             onChange={(e) => updateField("depth", e.target.value)}
-            placeholder="mm"
+            placeholder="cm"
+            step="0.1"
             className="w-full border rounded px-3 py-2 text-sm"
           />
         </div>
@@ -94,12 +97,13 @@ export default function DimensionForm({
           </div>
           <div className="flex-1">
             <label className="block text-sm text-gray-500 mb-1">
-              Value (mm)
+              Value (cm)
             </label>
             <input
               type="number"
               value={value || ""}
               onChange={(e) => updateCustomValue(key, e.target.value)}
+              step="0.1"
               className="w-full border rounded px-3 py-2 text-sm"
             />
           </div>

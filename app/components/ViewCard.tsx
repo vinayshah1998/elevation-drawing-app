@@ -1,13 +1,15 @@
 "use client";
 
 import { useState } from "react";
-import { ViewResult, ViewType } from "@/app/lib/types";
+import { ViewResult, ViewType, DebugLogEntry } from "@/app/lib/types";
+import DebugPanel from "./DebugPanel";
 
 interface ViewCardProps {
   result: ViewResult;
   onIterate: (view: ViewType) => void;
   onFeedback: (view: ViewType) => void;
   isIterating: boolean;
+  debugEntries: DebugLogEntry[];
 }
 
 const VIEW_LABELS: Record<ViewType, string> = {
@@ -21,8 +23,10 @@ export default function ViewCard({
   onIterate,
   onFeedback,
   isIterating,
+  debugEntries,
 }: ViewCardProps) {
   const [showDetails, setShowDetails] = useState(false);
+  const [showDebug, setShowDebug] = useState(false);
 
   const handleDownload = () => {
     const link = document.createElement("a");
@@ -85,12 +89,22 @@ export default function ViewCard({
           </button>
         </div>
 
-        <button
-          onClick={() => setShowDetails(!showDetails)}
-          className="text-sm text-blue-600 hover:text-blue-800"
-        >
-          {showDetails ? "Hide" : "Show"} validation details
-        </button>
+        <div className="flex gap-3">
+          <button
+            onClick={() => setShowDetails(!showDetails)}
+            className="text-sm text-blue-600 hover:text-blue-800"
+          >
+            {showDetails ? "Hide" : "Show"} validation details
+          </button>
+          {debugEntries.length > 0 && (
+            <button
+              onClick={() => setShowDebug(!showDebug)}
+              className="text-sm text-blue-600 hover:text-blue-800"
+            >
+              {showDebug ? "Hide" : "Show"} debug log ({debugEntries.length})
+            </button>
+          )}
+        </div>
 
         {showDetails && (
           <div className="text-sm space-y-2 bg-gray-50 rounded p-3">
@@ -147,6 +161,12 @@ export default function ViewCard({
                 </ul>
               </div>
             )}
+          </div>
+        )}
+
+        {showDebug && (
+          <div className="mt-2">
+            <DebugPanel entries={debugEntries} />
           </div>
         )}
       </div>

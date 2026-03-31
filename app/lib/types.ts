@@ -1,3 +1,4 @@
+/** All values in centimeters (cm). Decimals allowed. */
 export interface Dimensions {
   width: number;
   height: number;
@@ -28,9 +29,33 @@ export interface ViewResult {
 
 export type ViewType = "front" | "side" | "back";
 
+export interface DebugLogEntry {
+  iteration: number;
+  timestamp: number;
+  generationPrompt: string;
+  validationPrompt: string;
+  rawValidationResponse: string;
+  validationResult: ValidationResult;
+}
+
+export interface CrossValidationResult {
+  passed: boolean;
+  overallIssues: string[];
+  perViewCorrections: Partial<Record<ViewType, string[]>>;
+}
+
 export interface SSEEvent {
-  view: ViewType;
-  status: "generating" | "validating" | "issues_found" | "complete" | "error";
+  view?: ViewType;
+  status:
+    | "generating"
+    | "validating"
+    | "issues_found"
+    | "complete"
+    | "error"
+    | "debug_log"
+    | "cross_validating"
+    | "cross_validation_failed"
+    | "cross_validation_passed";
   iteration?: number;
   maxIterations?: number;
   issues?: string[];
@@ -38,6 +63,10 @@ export interface SSEEvent {
   validation?: ValidationResult;
   iterations?: number;
   error?: string;
+  debugEntry?: DebugLogEntry;
+  crossValidation?: CrossValidationResult;
+  outerIteration?: number;
+  maxOuterIterations?: number;
 }
 
 export interface IterateRequest {

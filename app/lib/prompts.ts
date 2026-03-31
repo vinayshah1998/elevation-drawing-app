@@ -4,15 +4,15 @@ function formatDimensions(dimensions: Dimensions, view: ViewType): string {
   const lines: string[] = [];
 
   if (view === "front" || view === "back") {
-    lines.push(`- Overall Width: ${dimensions.width}mm`);
-    lines.push(`- Overall Height: ${dimensions.height}mm`);
+    lines.push(`- Overall Width: ${dimensions.width}cm`);
+    lines.push(`- Overall Height: ${dimensions.height}cm`);
   } else if (view === "side") {
-    lines.push(`- Overall Depth: ${dimensions.depth}mm`);
-    lines.push(`- Overall Height: ${dimensions.height}mm`);
+    lines.push(`- Overall Depth: ${dimensions.depth}cm`);
+    lines.push(`- Overall Height: ${dimensions.height}cm`);
   }
 
   for (const [key, value] of Object.entries(dimensions.custom)) {
-    lines.push(`- ${key}: ${value}mm`);
+    lines.push(`- ${key}: ${value}cm`);
   }
 
   return lines.join("\n");
@@ -77,7 +77,8 @@ export function getGenerationPrompt(
   dimensions: Dimensions,
   corrections?: string[],
   humanFeedback?: string,
-  correctionHistory?: { iteration: number; issues: string[] }[]
+  correctionHistory?: { iteration: number; issues: string[] }[],
+  crossValidationCorrections?: string[]
 ): string {
   const dimText = formatDimensions(dimensions, view);
   const viewDesc = VIEW_DESCRIPTIONS[view];
@@ -92,7 +93,7 @@ View: ${viewDesc}
 This must be a flat 2D orthographic projection — no perspective, no vanishing points, no 3D effects. As if the product were pressed flat against a wall and traced.
 
 CRITICAL — DIMENSION LABEL REQUIREMENTS:
-- Every dimension label must show the EXACT number followed by "mm" (e.g., "${dimensions.width}mm")
+- Every dimension label must show the EXACT number followed by "cm" (e.g., "${dimensions.width}cm")
 - Numbers must be large, bold, and perfectly readable with zero ambiguity
 - Place dimension text OUTSIDE the drawing outline, not overlapping any lines
 - Use horizontal text only (no rotated/vertical text)
@@ -122,6 +123,13 @@ Pay special attention to these corrections. The dimension labels MUST exactly ma
 ${corrections.map((c) => `- ${c}`).join("\n")}
 
 Pay special attention to these corrections. The dimension labels MUST exactly match the values specified above.`;
+  }
+
+  if (crossValidationCorrections && crossValidationCorrections.length > 0) {
+    prompt += `\n\nCROSS-VIEW CONSISTENCY CORRECTIONS — HIGHEST PRIORITY:
+${crossValidationCorrections.map((c) => `- ${c}`).join("\n")}
+
+These corrections come from comparing all 3 elevation views together. The views must be consistent with each other (matching heights, widths, and proportions).`;
   }
 
   if (humanFeedback) {
@@ -170,7 +178,7 @@ export function getValidationPrompt(
   }
 
   const dimLines = Object.entries(allDims)
-    .map(([k, v]) => `- ${k}: ${v}mm`)
+    .map(([k, v]) => `- ${k}: ${v}cm`)
     .join("\n");
 
   // Issue 10: Check if image is actually a drawing
@@ -204,11 +212,11 @@ If this context mentions specific measurements, materials, or visual requirement
 {
   "passed": false,
   "labelsFound": [
-    {"label": "Overall Width", "valueInDrawing": "800mm", "expected": "800mm", "correct": true},
-    {"label": "Overall Height", "valueInDrawing": "950mm", "expected": "1000mm", "correct": false}
+    {"label": "Overall Width", "valueInDrawing": "800cm", "expected": "800cm", "correct": true},
+    {"label": "Overall Height", "valueInDrawing": "950cm", "expected": "1000cm", "correct": false}
   ],
   "issues": [
-    "Overall Height shows 950mm but should be 1000mm"
+    "Overall Height shows 950cm but should be 1000cm"
   ],
   "missingDimensions": ["Overall Depth"]
 }

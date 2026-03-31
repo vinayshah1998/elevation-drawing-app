@@ -10,7 +10,8 @@ export async function processView(
   dimensions: Dimensions,
   maxIterations: number,
   onEvent: (event: SSEEvent) => void,
-  humanFeedback?: string
+  humanFeedback?: string,
+  crossValidationCorrections?: string[]
 ): Promise<ViewResult> {
   // Issue 15: Maintain running correction history across all iterations
   const correctionHistory: { iteration: number; issues: string[] }[] = [];
@@ -37,7 +38,8 @@ export async function processView(
       dimensions,
       undefined, // single corrections param unused when history provided
       humanFeedback,
-      correctionHistory.length > 0 ? correctionHistory : undefined
+      correctionHistory.length > 0 ? correctionHistory : undefined,
+      crossValidationCorrections
     );
 
     try {
@@ -70,7 +72,22 @@ export async function processView(
     );
 
     try {
-      lastValidation = await validateDrawing(lastImageBase64, validationPrompt);
+      const { result, rawResponse } = await validateDrawing(lastImageBase64, validationPrompt);
+      lastValidation = result;
+
+      // Emit debug log entry
+      onEvent({
+        view,
+        status: "debug_log",
+        debugEntry: {
+          iteration,
+          timestamp: Date.now(),
+          generationPrompt: prompt,
+          validationPrompt,
+          rawValidationResponse: rawResponse,
+          validationResult: result,
+        },
+      });
     } catch (err) {
       const errorMsg =
         err instanceof Error ? err.message : "Unknown validation error";

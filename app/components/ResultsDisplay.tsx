@@ -1,6 +1,6 @@
 "use client";
 
-import { ViewResult, ViewType } from "@/app/lib/types";
+import { ViewResult, ViewType, DebugLogEntry } from "@/app/lib/types";
 import ViewCard from "./ViewCard";
 
 interface ResultsDisplayProps {
@@ -8,6 +8,7 @@ interface ResultsDisplayProps {
   onIterate: (view: ViewType) => void;
   onFeedback: (view: ViewType) => void;
   iteratingView: ViewType | null;
+  debugLogs: Record<ViewType, DebugLogEntry[]>;
 }
 
 export default function ResultsDisplay({
@@ -15,6 +16,7 @@ export default function ResultsDisplay({
   onIterate,
   onFeedback,
   iteratingView,
+  debugLogs,
 }: ResultsDisplayProps) {
   const completedViews = (["front", "side", "back"] as ViewType[]).filter(
     (v) => results[v] !== null
@@ -54,6 +56,7 @@ export default function ResultsDisplay({
               onIterate={onIterate}
               onFeedback={onFeedback}
               isIterating={iteratingView === view}
+              debugEntries={debugLogs[view]}
             />
           );
         })}
