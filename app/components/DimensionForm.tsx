@@ -50,8 +50,9 @@ export default function DimensionForm({
 
       <div className="grid grid-cols-3 gap-3">
         <div>
-          <label className="block text-sm text-gray-700 mb-1">Width</label>
+          <label htmlFor="dim-width" className="block text-sm text-gray-700 mb-1">Width</label>
           <input
+            id="dim-width"
             type="number"
             value={dimensions.width || ""}
             onChange={(e) => updateField("width", e.target.value)}
@@ -61,8 +62,9 @@ export default function DimensionForm({
           />
         </div>
         <div>
-          <label className="block text-sm text-gray-700 mb-1">Height</label>
+          <label htmlFor="dim-height" className="block text-sm text-gray-700 mb-1">Height</label>
           <input
+            id="dim-height"
             type="number"
             value={dimensions.height || ""}
             onChange={(e) => updateField("height", e.target.value)}
@@ -72,8 +74,9 @@ export default function DimensionForm({
           />
         </div>
         <div>
-          <label className="block text-sm text-gray-700 mb-1">Depth</label>
+          <label htmlFor="dim-depth" className="block text-sm text-gray-700 mb-1">Depth</label>
           <input
+            id="dim-depth"
             type="number"
             value={dimensions.depth || ""}
             onChange={(e) => updateField("depth", e.target.value)}

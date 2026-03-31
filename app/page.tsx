@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useCallback, useRef } from "react";
+import { useState, useCallback, useRef, useEffect } from "react";
 import ImageUpload from "./components/ImageUpload";
 import DimensionForm from "./components/DimensionForm";
 import ProgressTracker from "./components/ProgressTracker";
@@ -11,19 +11,13 @@ import {
   Dimensions,
   ViewType,
   ViewResult,
+  ViewStatus,
   SSEEvent,
   DebugLogEntry,
   CrossValidationResult,
 } from "./lib/types";
 
 type AppState = "input" | "processing" | "results";
-
-interface ViewStatus {
-  status: SSEEvent["status"];
-  iteration: number;
-  maxIterations: number;
-  issues?: string[];
-}
 
 const DEFAULT_VIEW_STATUS: ViewStatus = {
   status: "generating",
@@ -86,14 +80,17 @@ export default function Home() {
   });
   const [iteratingView, setIteratingView] = useState<ViewType | null>(null);
   const [feedbackView, setFeedbackView] = useState<ViewType | null>(null);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   // Keep a base64 of the original image for iterate requests
   const imageBase64Ref = useRef<string>("");
 
   const handleImageSelect = useCallback((file: File) => {
     setImageFile(file);
-    const url = URL.createObjectURL(file);
-    setImagePreview(url);
+    setImagePreview((prev) => {
+      if (prev) URL.revokeObjectURL(prev);
+      return URL.createObjectURL(file);
+    });
 
     // Also store base64 for iterate endpoint
     const reader = new FileReader();
@@ -103,6 +100,14 @@ export default function Home() {
       imageBase64Ref.current = result.split(",")[1] || "";
     };
     reader.readAsDataURL(file);
+  }, []);
+
+  // Cleanup object URL on unmount
+  useEffect(() => {
+    return () => {
+      if (imagePreview) URL.revokeObjectURL(imagePreview);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const processSSEStream = useCallback(
@@ -204,6 +209,7 @@ export default function Home() {
     if (!imageFile || !productName) return;
 
     setAppState("processing");
+    setErrorMessage(null);
     setViewStatuses({
       front: { ...DEFAULT_VIEW_STATUS, maxIterations },
       side: { ...DEFAULT_VIEW_STATUS, maxIterations },
@@ -227,24 +233,27 @@ export default function Home() {
         body: formData,
       });
 
-      let completedCount = 0;
-      await processSSEStream(response, () => {
-        completedCount++;
-        if (completedCount >= 4) {
-          // Don't transition to results yet — wait for cross-validation
-        }
-      });
+      if (!response.ok) {
+        const text = await response.text().catch(() => "");
+        throw new Error(text || `Server error (${response.status})`);
+      }
+
+      await processSSEStream(response);
 
       // Stream ended, show results
       setAppState("results");
     } catch (err) {
       console.error("Generation failed:", err);
+      setErrorMessage(
+        err instanceof Error ? err.message : "Generation failed. Please try again."
+      );
       setAppState("results");
     }
   };
 
   const handleIterate = async (view: ViewType) => {
     setIteratingView(view);
+    setErrorMessage(null);
 
     try {
       const response = await fetch("/api/iterate", {
@@ -259,18 +268,28 @@ export default function Home() {
         }),
       });
 
+      if (!response.ok) {
+        const text = await response.text().catch(() => "");
+        throw new Error(text || `Server error (${response.status})`);
+      }
+
       await processSSEStream(response);
     } catch (err) {
       console.error("Iteration failed:", err);
+      setErrorMessage(
+        err instanceof Error ? err.message : "Iteration failed. Please try again."
+      );
     }
 
     setIteratingView(null);
   };
 
   const handleFeedbackSubmit = async (feedback: string) => {
-    const view = feedbackView!;
+    if (!feedbackView) return;
+    const view = feedbackView;
     setFeedbackView(null);
     setIteratingView(view);
+    setErrorMessage(null);
 
     try {
       const response = await fetch("/api/iterate", {
@@ -286,9 +305,17 @@ export default function Home() {
         }),
       });
 
+      if (!response.ok) {
+        const text = await response.text().catch(() => "");
+        throw new Error(text || `Server error (${response.status})`);
+      }
+
       await processSSEStream(response);
     } catch (err) {
       console.error("Feedback iteration failed:", err);
+      setErrorMessage(
+        err instanceof Error ? err.message : "Feedback iteration failed. Please try again."
+      );
     }
 
     setIteratingView(null);
@@ -303,7 +330,7 @@ export default function Home() {
   };
 
   const isFormValid =
-    imageFile && productName.trim() && dimensions.width && dimensions.height;
+    imageFile && productName.trim() && dimensions.width && dimensions.height && dimensions.depth;
 
   return (
     <div className="min-h-full bg-gray-50">
@@ -321,10 +348,11 @@ export default function Home() {
           <div className="max-w-2xl mx-auto space-y-6">
             <div className="bg-white rounded-lg border p-6 space-y-5">
               <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1">
+                <label htmlFor="product-name" className="block text-sm font-medium text-gray-700 mb-1">
                   Product Name
                 </label>
                 <input
+                  id="product-name"
                   type="text"
                   value={productName}
                   onChange={(e) => setProductName(e.target.value)}
@@ -349,11 +377,12 @@ export default function Home() {
               />
 
               <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1">
+                <label htmlFor="max-iterations" className="block text-sm font-medium text-gray-700 mb-1">
                   Max Iterations per View
                 </label>
                 <div className="flex items-center gap-3">
                   <input
+                    id="max-iterations"
                     type="range"
                     min={1}
                     max={20}
@@ -409,6 +438,22 @@ export default function Home() {
               imagePreview={imagePreview}
               dimensions={dimensions}
             />
+            {errorMessage && (
+              <div className="bg-red-50 border border-red-200 rounded-lg px-4 py-3 flex items-start gap-3">
+                <span className="text-red-600 text-lg leading-none">&#10007;</span>
+                <div className="flex-1 min-w-0">
+                  <p className="text-sm font-medium text-red-800">Something went wrong</p>
+                  <p className="text-sm text-red-700 mt-0.5">{errorMessage}</p>
+                </div>
+                <button
+                  onClick={() => setErrorMessage(null)}
+                  className="text-red-400 hover:text-red-600 text-sm"
+                  aria-label="Dismiss error"
+                >
+                  &#10005;
+                </button>
+              </div>
+            )}
             <ResultsDisplay
               results={results}
               onIterate={handleIterate}

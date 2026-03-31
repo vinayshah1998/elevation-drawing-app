@@ -69,6 +69,20 @@ export interface SSEEvent {
   maxOuterIterations?: number;
 }
 
+export interface ViewStatus {
+  status: SSEEvent["status"];
+  iteration: number;
+  maxIterations: number;
+  issues?: string[];
+}
+
+export const VIEW_LABELS: Record<ViewType, string> = {
+  front: "Front Elevation",
+  side: "Side Elevation",
+  back: "Back Elevation",
+  top: "Top Elevation",
+};
+
 export interface IterateRequest {
   image: string;
   productName: string;

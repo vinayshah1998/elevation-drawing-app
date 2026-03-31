@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useState } from "react";
+import { useCallback, useState, useRef } from "react";
 
 interface ImageUploadProps {
   onImageSelect: (file: File) => void;
@@ -12,6 +12,7 @@ export default function ImageUpload({
   preview,
 }: ImageUploadProps) {
   const [isDragging, setIsDragging] = useState(false);
+  const fileInputRef = useRef<HTMLInputElement>(null);
 
   const handleDrop = useCallback(
     (e: React.DragEvent) => {
@@ -48,10 +49,18 @@ export default function ImageUpload({
           ? "border-blue-500 bg-blue-50"
           : "border-gray-300 hover:border-gray-400"
       }`}
-      onClick={() => document.getElementById("file-input")?.click()}
+      role="button"
+      tabIndex={0}
+      onKeyDown={(e) => {
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          fileInputRef.current?.click();
+        }
+      }}
+      onClick={() => fileInputRef.current?.click()}
     >
       <input
-        id="file-input"
+        ref={fileInputRef}
         type="file"
         accept="image/*"
         onChange={handleFileChange}

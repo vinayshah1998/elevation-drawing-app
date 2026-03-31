@@ -22,7 +22,7 @@ export default function ResultsDisplay({
     (v) => results[v] !== null
   );
 
-  const handleDownloadAll = () => {
+  const handleDownloadAll = async () => {
     for (const view of completedViews) {
       const result = results[view];
       if (result?.imageBase64) {
@@ -30,6 +30,8 @@ export default function ResultsDisplay({
         link.href = `data:image/png;base64,${result.imageBase64}`;
         link.download = `${view}-elevation.png`;
         link.click();
+        // Small delay between downloads to avoid browser blocking
+        await new Promise((r) => setTimeout(r, 300));
       }
     }
   };

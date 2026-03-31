@@ -3,18 +3,12 @@
 import { useState } from "react";
 import {
   ViewType,
-  SSEEvent,
+  ViewStatus,
   DebugLogEntry,
   CrossValidationResult,
+  VIEW_LABELS,
 } from "@/app/lib/types";
 import DebugPanel from "./DebugPanel";
-
-interface ViewStatus {
-  status: SSEEvent["status"];
-  iteration: number;
-  maxIterations: number;
-  issues?: string[];
-}
 
 interface ProgressTrackerProps {
   viewStatuses: Record<ViewType, ViewStatus>;
@@ -22,13 +16,6 @@ interface ProgressTrackerProps {
   crossValidationStatus: "idle" | "validating" | "passed" | "failed";
   crossValidationResult: CrossValidationResult | null;
 }
-
-const VIEW_LABELS: Record<ViewType, string> = {
-  front: "Front Elevation",
-  side: "Side Elevation",
-  back: "Back Elevation",
-  top: "Top Elevation",
-};
 
 export default function ProgressTracker({
   viewStatuses,

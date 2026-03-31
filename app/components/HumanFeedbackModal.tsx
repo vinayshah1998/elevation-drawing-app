@@ -1,14 +1,7 @@
 "use client";
 
-import { useState } from "react";
-import { ViewType } from "@/app/lib/types";
-
-const VIEW_LABELS: Record<ViewType, string> = {
-  front: "Front Elevation",
-  side: "Side Elevation",
-  back: "Back Elevation",
-  top: "Top Elevation",
-};
+import { useState, useEffect, useRef } from "react";
+import { ViewType, VIEW_LABELS } from "@/app/lib/types";
 
 interface HumanFeedbackModalProps {
   view: ViewType;
@@ -22,11 +15,49 @@ export default function HumanFeedbackModal({
   onClose,
 }: HumanFeedbackModalProps) {
   const [feedback, setFeedback] = useState("");
+  const dialogRef = useRef<HTMLDivElement>(null);
+  const textareaRef = useRef<HTMLTextAreaElement>(null);
+
+  useEffect(() => {
+    textareaRef.current?.focus();
+
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        onClose();
+        return;
+      }
+      if (e.key === "Tab" && dialogRef.current) {
+        const focusable = dialogRef.current.querySelectorAll<HTMLElement>(
+          'button, textarea, [tabindex]:not([tabindex="-1"])'
+        );
+        const first = focusable[0];
+        const last = focusable[focusable.length - 1];
+        if (e.shiftKey && document.activeElement === first) {
+          e.preventDefault();
+          last.focus();
+        } else if (!e.shiftKey && document.activeElement === last) {
+          e.preventDefault();
+          first.focus();
+        }
+      }
+    };
+
+    document.addEventListener("keydown", handleKeyDown);
+    return () => document.removeEventListener("keydown", handleKeyDown);
+  }, [onClose]);
 
   return (
-    <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50">
-      <div className="bg-white rounded-lg shadow-xl max-w-lg w-full mx-4 p-6">
-        <h2 className="text-lg font-semibold mb-1">
+    <div
+      className="fixed inset-0 bg-black/50 flex items-center justify-center z-50"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="feedback-modal-title"
+    >
+      <div ref={dialogRef} className="bg-white rounded-lg shadow-xl max-w-lg w-full mx-4 p-6">
+        <h2 id="feedback-modal-title" className="text-lg font-semibold mb-1">
           Feedback for {VIEW_LABELS[view]}
         </h2>
         <p className="text-sm text-gray-700 mb-4">
@@ -35,6 +66,7 @@ export default function HumanFeedbackModal({
         </p>
 
         <textarea
+          ref={textareaRef}
           value={feedback}
           onChange={(e) => setFeedback(e.target.value)}
           placeholder={`e.g.\n- Material: solid oak with brass hardware\n- The legs should be tapered\n- Add dimension for seat height: 450mm\n- The back should be slightly curved`}

@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { ViewResult, ViewType, DebugLogEntry } from "@/app/lib/types";
+import { ViewResult, ViewType, DebugLogEntry, VIEW_LABELS } from "@/app/lib/types";
 import DebugPanel from "./DebugPanel";
 
 interface ViewCardProps {
@@ -11,13 +11,6 @@ interface ViewCardProps {
   isIterating: boolean;
   debugEntries: DebugLogEntry[];
 }
-
-const VIEW_LABELS: Record<ViewType, string> = {
-  front: "Front Elevation",
-  side: "Side Elevation",
-  back: "Back Elevation",
-  top: "Top Elevation",
-};
 
 export default function ViewCard({
   result,
