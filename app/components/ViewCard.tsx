@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { ViewResult, ViewType, DebugLogEntry, VIEW_LABELS } from "@/app/lib/types";
+import { ViewResult, ViewType, DebugLogEntry, VIEW_LABELS, Dimensions } from "@/app/lib/types";
 import DebugPanel from "./DebugPanel";
 
 interface ViewCardProps {
@@ -10,6 +10,8 @@ interface ViewCardProps {
   onFeedback: (view: ViewType) => void;
   isIterating: boolean;
   debugEntries: DebugLogEntry[];
+  pixelsPerCm?: number;
+  dimensions?: Dimensions;
 }
 
 export default function ViewCard({
@@ -18,6 +20,8 @@ export default function ViewCard({
   onFeedback,
   isIterating,
   debugEntries,
+  pixelsPerCm,
+  dimensions,
 }: ViewCardProps) {
   const [showDetails, setShowDetails] = useState(false);
   const [showDebug, setShowDebug] = useState(false);
@@ -28,6 +32,23 @@ export default function ViewCard({
     link.download = `${result.view}-elevation.png`;
     link.click();
   };
+
+  // Compute scale-consistent height constraint
+  let scaleStyle: React.CSSProperties = {};
+  if (pixelsPerCm && dimensions) {
+    const view = result.view;
+    if (view === "top") {
+      // Top view: width and depth
+      const targetHeight = dimensions.depth * pixelsPerCm;
+      scaleStyle = { maxHeight: `${Math.min(targetHeight, 500)}px` };
+    } else if (view === "joinery") {
+      // Joinery: no scale constraint
+    } else {
+      // front, side, back, reference: height-based
+      const targetHeight = dimensions.height * pixelsPerCm;
+      scaleStyle = { maxHeight: `${Math.min(targetHeight, 500)}px` };
+    }
+  }
 
   return (
     <div className="border rounded-lg bg-white overflow-hidden">
@@ -51,7 +72,10 @@ export default function ViewCard({
 
       {result.imageBase64 && (
         <div className="p-4">
-          <div className="aspect-[2/3] w-full overflow-hidden rounded border bg-white">
+          <div
+            className="w-full overflow-hidden rounded border bg-white"
+            style={scaleStyle}
+          >
             <img
               src={`data:image/png;base64,${result.imageBase64}`}
               alt={`${result.view} elevation`}

@@ -14,6 +14,7 @@ export default function InputSummary({
   dimensions,
 }: InputSummaryProps) {
   const customEntries = Object.entries(dimensions.custom);
+  const subMeasurements = dimensions.subMeasurements || [];
 
   return (
     <div className="bg-gray-100 rounded-lg px-4 py-3 flex items-center gap-4">
@@ -40,6 +41,18 @@ export default function InputSummary({
                 className="inline-block bg-gray-200 text-gray-800 text-[11px] px-1.5 py-0.5 rounded"
               >
                 {key}: {value}cm
+              </span>
+            ))}
+          </div>
+        )}
+        {subMeasurements.length > 0 && (
+          <div className="flex flex-wrap gap-1 mt-1">
+            {subMeasurements.map((sm) => (
+              <span
+                key={sm.name}
+                className="inline-block bg-purple-100 text-purple-800 text-[11px] px-1.5 py-0.5 rounded"
+              >
+                {sm.name}: {sm.value}cm
               </span>
             ))}
           </div>

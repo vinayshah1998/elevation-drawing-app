@@ -56,7 +56,7 @@ export async function POST(request: NextRequest) {
       const maxOuterIterations = 2;
 
       try {
-        let viewResults: Record<ViewType, ViewResult | null> = {
+        let viewResults: Partial<Record<ViewType, ViewResult | null>> = {
           front: null,
           side: null,
           back: null,
