@@ -1,7 +1,7 @@
 import { generateElevation } from "./openai-generator";
 import { validateDrawing } from "./claude-validator";
 import { getGenerationPrompt, getValidationPrompt } from "./prompts";
-import { Dimensions, ViewType, ViewResult, SSEEvent } from "./types";
+import { Dimensions, ViewType, ViewResult, SSEEvent, StyleSpec } from "./types";
 
 export async function processView(
   view: ViewType,
@@ -11,7 +11,9 @@ export async function processView(
   maxIterations: number,
   onEvent: (event: SSEEvent) => void,
   humanFeedback?: string,
-  crossValidationCorrections?: string[]
+  crossValidationCorrections?: string[],
+  styleSpec?: StyleSpec,
+  _approvedViews?: Record<string, ViewResult>
 ): Promise<ViewResult> {
   // Issue 15: Maintain running correction history across all iterations
   const correctionHistory: { iteration: number; issues: string[] }[] = [];
@@ -39,7 +41,8 @@ export async function processView(
       undefined, // single corrections param unused when history provided
       humanFeedback,
       correctionHistory.length > 0 ? correctionHistory : undefined,
-      crossValidationCorrections
+      crossValidationCorrections,
+      styleSpec
     );
 
     try {

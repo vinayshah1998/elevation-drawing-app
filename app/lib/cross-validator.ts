@@ -168,7 +168,7 @@ function normalizeCrossValidationResult(
   const perViewCorrections: Partial<Record<ViewType, string[]>> = {};
   if (raw.perViewCorrections && typeof raw.perViewCorrections === "object") {
     const pvc = raw.perViewCorrections as Record<string, unknown>;
-    for (const view of ["front", "side", "back", "top"] as ViewType[]) {
+    for (const view of ["reference", "front", "side", "back", "top", "joinery"] as ViewType[]) {
       if (Array.isArray(pvc[view])) {
         perViewCorrections[view] = (pvc[view] as unknown[]).map(String);
       }

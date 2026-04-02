@@ -1,14 +1,15 @@
 "use client";
 
-import { ViewResult, ViewType, DebugLogEntry } from "@/app/lib/types";
+import { ViewResult, ViewType, DebugLogEntry, VIEW_SEQUENCE, Dimensions } from "@/app/lib/types";
 import ViewCard from "./ViewCard";
 
 interface ResultsDisplayProps {
-  results: Record<ViewType, ViewResult | null>;
+  results: Partial<Record<ViewType, ViewResult | null>>;
   onIterate: (view: ViewType) => void;
   onFeedback: (view: ViewType) => void;
   iteratingView: ViewType | null;
-  debugLogs: Record<ViewType, DebugLogEntry[]>;
+  debugLogs: Partial<Record<ViewType, DebugLogEntry[]>>;
+  dimensions?: Dimensions;
 }
 
 export default function ResultsDisplay({
@@ -17,10 +18,21 @@ export default function ResultsDisplay({
   onFeedback,
   iteratingView,
   debugLogs,
+  dimensions,
 }: ResultsDisplayProps) {
-  const completedViews = (["front", "side", "back", "top"] as ViewType[]).filter(
-    (v) => results[v] !== null
+  const completedViews = VIEW_SEQUENCE.filter(
+    (v) => results[v] !== null && results[v] !== undefined
   );
+
+  // Compute scale factor for consistent rendering
+  let pixelsPerCm: number | undefined;
+  if (dimensions) {
+    const maxDim = Math.max(dimensions.height, dimensions.depth, dimensions.width);
+    if (maxDim > 0) {
+      // Target ~400px for the largest dimension
+      pixelsPerCm = 400 / maxDim;
+    }
+  }
 
   const handleDownloadAll = async () => {
     for (const view of completedViews) {
@@ -30,7 +42,6 @@ export default function ResultsDisplay({
         link.href = `data:image/png;base64,${result.imageBase64}`;
         link.download = `${view}-elevation.png`;
         link.click();
-        // Small delay between downloads to avoid browser blocking
         await new Promise((r) => setTimeout(r, 300));
       }
     }
@@ -58,7 +69,9 @@ export default function ResultsDisplay({
               onIterate={onIterate}
               onFeedback={onFeedback}
               isIterating={iteratingView === view}
-              debugEntries={debugLogs[view]}
+              debugEntries={debugLogs[view] || []}
+              pixelsPerCm={pixelsPerCm}
+              dimensions={dimensions}
             />
           );
         })}

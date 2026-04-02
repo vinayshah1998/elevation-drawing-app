@@ -7,6 +7,7 @@ import ProgressTracker from "./components/ProgressTracker";
 import ResultsDisplay from "./components/ResultsDisplay";
 import HumanFeedbackModal from "./components/HumanFeedbackModal";
 import InputSummary from "./components/InputSummary";
+import ApprovalGate from "./components/ApprovalGate";
 import {
   Dimensions,
   ViewType,
@@ -15,21 +16,16 @@ import {
   SSEEvent,
   DebugLogEntry,
   CrossValidationResult,
+  StyleSpec,
+  VIEW_SEQUENCE,
 } from "./lib/types";
 
-type AppState = "input" | "processing" | "results";
+type AppState = "input" | "processing" | "awaiting_approval" | "results";
 
 const DEFAULT_VIEW_STATUS: ViewStatus = {
   status: "generating",
   iteration: 0,
   maxIterations: 10,
-};
-
-const EMPTY_DEBUG_LOGS: Record<ViewType, DebugLogEntry[]> = {
-  front: [],
-  side: [],
-  back: [],
-  top: [],
 };
 
 export default function Home() {
@@ -44,23 +40,27 @@ export default function Home() {
     height: 0,
     depth: 0,
     custom: {},
+    subMeasurements: [],
   });
   const [maxIterations, setMaxIterations] = useState(10);
 
+  // Sequential flow state
+  const [currentViewIndex, setCurrentViewIndex] = useState(0);
+  const [approvedViews, setApprovedViews] = useState<
+    Partial<Record<ViewType, ViewResult>>
+  >({});
+  const [styleSpec, setStyleSpec] = useState<StyleSpec | null>(null);
+  const [pendingResult, setPendingResult] = useState<ViewResult | null>(null);
+
   // Processing state
   const [viewStatuses, setViewStatuses] = useState<
-    Record<ViewType, ViewStatus>
-  >({
-    front: { ...DEFAULT_VIEW_STATUS },
-    side: { ...DEFAULT_VIEW_STATUS },
-    back: { ...DEFAULT_VIEW_STATUS },
-    top: { ...DEFAULT_VIEW_STATUS },
-  });
+    Partial<Record<ViewType, ViewStatus>>
+  >({});
 
   // Debug logs
-  const [debugLogs, setDebugLogs] = useState<Record<ViewType, DebugLogEntry[]>>(
-    { ...EMPTY_DEBUG_LOGS }
-  );
+  const [debugLogs, setDebugLogs] = useState<
+    Partial<Record<ViewType, DebugLogEntry[]>>
+  >({});
 
   // Cross-validation state
   const [crossValidationStatus, setCrossValidationStatus] = useState<
@@ -71,13 +71,8 @@ export default function Home() {
 
   // Results state
   const [results, setResults] = useState<
-    Record<ViewType, ViewResult | null>
-  >({
-    front: null,
-    side: null,
-    back: null,
-    top: null,
-  });
+    Partial<Record<ViewType, ViewResult | null>>
+  >({});
   const [iteratingView, setIteratingView] = useState<ViewType | null>(null);
   const [feedbackView, setFeedbackView] = useState<ViewType | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
@@ -92,11 +87,9 @@ export default function Home() {
       return URL.createObjectURL(file);
     });
 
-    // Also store base64 for iterate endpoint
     const reader = new FileReader();
     reader.onload = () => {
       const result = reader.result as string;
-      // Strip the data URL prefix to get raw base64
       imageBase64Ref.current = result.split(",")[1] || "";
     };
     reader.readAsDataURL(file);
@@ -109,6 +102,8 @@ export default function Home() {
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  const currentView = VIEW_SEQUENCE[currentViewIndex] as ViewType | undefined;
 
   const processSSEStream = useCallback(
     async (
@@ -156,14 +151,13 @@ export default function Home() {
               continue;
             }
 
-            // Per-view events require event.view
             if (!event.view) continue;
 
             // Handle debug log entries
             if (event.status === "debug_log" && event.debugEntry) {
               setDebugLogs((prev) => ({
                 ...prev,
-                [event.view!]: [...prev[event.view!], event.debugEntry!],
+                [event.view!]: [...(prev[event.view!] || []), event.debugEntry!],
               }));
               continue;
             }
@@ -172,9 +166,9 @@ export default function Home() {
               ...prev,
               [event.view!]: {
                 status: event.status,
-                iteration: event.iteration || prev[event.view!].iteration,
+                iteration: event.iteration || prev[event.view!]?.iteration || 0,
                 maxIterations:
-                  event.maxIterations || prev[event.view!].maxIterations,
+                  event.maxIterations || prev[event.view!]?.maxIterations || 10,
                 issues: event.issues,
               },
             }));
@@ -205,30 +199,40 @@ export default function Home() {
     []
   );
 
-  const handleGenerate = async () => {
+  const generateSingleView = async (
+    view: ViewType,
+    feedback?: string
+  ) => {
     if (!imageFile || !productName) return;
 
-    setAppState("processing");
-    setErrorMessage(null);
-    setViewStatuses({
-      front: { ...DEFAULT_VIEW_STATUS, maxIterations },
-      side: { ...DEFAULT_VIEW_STATUS, maxIterations },
-      back: { ...DEFAULT_VIEW_STATUS, maxIterations },
-      top: { ...DEFAULT_VIEW_STATUS, maxIterations },
-    });
-    setResults({ front: null, side: null, back: null, top: null });
-    setDebugLogs({ front: [], side: [], back: [], top: [] });
-    setCrossValidationStatus("idle");
-    setCrossValidationResult(null);
+    setViewStatuses((prev) => ({
+      ...prev,
+      [view]: { ...DEFAULT_VIEW_STATUS, maxIterations },
+    }));
+    setDebugLogs((prev) => ({ ...prev, [view]: [] }));
 
     const formData = new FormData();
     formData.append("image", imageFile);
     formData.append("productName", productName);
     formData.append("dimensions", JSON.stringify(dimensions));
+    formData.append("view", view);
     formData.append("maxIterations", String(maxIterations));
 
+    if (styleSpec) {
+      formData.append("styleSpec", JSON.stringify(styleSpec));
+    }
+
+    // Pass approved views for cross-reference context
+    const approvedData: Record<string, ViewResult> = {};
+    for (const [k, v] of Object.entries(approvedViews)) {
+      if (v) approvedData[k] = v;
+    }
+    if (Object.keys(approvedData).length > 0) {
+      formData.append("approvedViews", JSON.stringify(approvedData));
+    }
+
     try {
-      const response = await fetch("/api/generate", {
+      const response = await fetch("/api/generate-single", {
         method: "POST",
         body: formData,
       });
@@ -238,17 +242,93 @@ export default function Home() {
         throw new Error(text || `Server error (${response.status})`);
       }
 
-      await processSSEStream(response);
+      let completedResult: ViewResult | null = null;
+      await processSSEStream(response, (_view, result) => {
+        completedResult = result;
+      });
 
-      // Stream ended, show results
-      setAppState("results");
+      if (completedResult) {
+        setPendingResult(completedResult);
+        setAppState("awaiting_approval");
+      }
     } catch (err) {
       console.error("Generation failed:", err);
       setErrorMessage(
-        err instanceof Error ? err.message : "Generation failed. Please try again."
+        err instanceof Error
+          ? err.message
+          : "Generation failed. Please try again."
       );
+    }
+  };
+
+  const handleGenerate = async () => {
+    if (!imageFile || !productName) return;
+
+    setAppState("processing");
+    setErrorMessage(null);
+    setCurrentViewIndex(0);
+    setApprovedViews({});
+    setStyleSpec(null);
+    setPendingResult(null);
+    setResults({});
+    setDebugLogs({});
+    setCrossValidationStatus("idle");
+    setCrossValidationResult(null);
+
+    // Start with the first view in the sequence
+    await generateSingleView(VIEW_SEQUENCE[0]);
+  };
+
+  const handleApprove = async () => {
+    if (!pendingResult || !currentView) return;
+
+    // Store approved view
+    const newApproved = { ...approvedViews, [currentView]: pendingResult };
+    setApprovedViews(newApproved);
+    setResults((prev) => ({ ...prev, [currentView]: pendingResult }));
+    setPendingResult(null);
+
+    // If reference view was just approved, extract style spec
+    if (currentView === "reference") {
+      setAppState("processing");
+      setViewStatuses((prev) => ({
+        ...prev,
+        [currentView]: {
+          status: "approved" as SSEEvent["status"],
+          iteration: pendingResult.iterations,
+          maxIterations,
+        },
+      }));
+
+      try {
+        const { extractStyleSpec } = await import("./lib/style-extractor");
+        const spec = await extractStyleSpec(pendingResult.imageBase64);
+        setStyleSpec(spec);
+      } catch {
+        // Style extraction is non-critical, continue without it
+      }
+    }
+
+    // Move to next view
+    const nextIndex = currentViewIndex + 1;
+    if (nextIndex < VIEW_SEQUENCE.length) {
+      setCurrentViewIndex(nextIndex);
+      setAppState("processing");
+      await generateSingleView(VIEW_SEQUENCE[nextIndex]);
+    } else {
+      // All views approved
       setAppState("results");
     }
+  };
+
+  const handleReject = async (feedback?: string) => {
+    if (!currentView) return;
+
+    setPendingResult(null);
+    setAppState("processing");
+
+    // Regenerate the current view
+    await generateSingleView(currentView, feedback);
   };
 
   const handleIterate = async (view: ViewType) => {
@@ -277,7 +357,9 @@ export default function Home() {
     } catch (err) {
       console.error("Iteration failed:", err);
       setErrorMessage(
-        err instanceof Error ? err.message : "Iteration failed. Please try again."
+        err instanceof Error
+          ? err.message
+          : "Iteration failed. Please try again."
       );
     }
 
@@ -314,7 +396,9 @@ export default function Home() {
     } catch (err) {
       console.error("Feedback iteration failed:", err);
       setErrorMessage(
-        err instanceof Error ? err.message : "Feedback iteration failed. Please try again."
+        err instanceof Error
+          ? err.message
+          : "Feedback iteration failed. Please try again."
       );
     }
 
@@ -323,14 +407,22 @@ export default function Home() {
 
   const handleStartOver = () => {
     setAppState("input");
-    setResults({ front: null, side: null, back: null, top: null });
-    setDebugLogs({ front: [], side: [], back: [], top: [] });
+    setResults({});
+    setDebugLogs({});
     setCrossValidationStatus("idle");
     setCrossValidationResult(null);
+    setCurrentViewIndex(0);
+    setApprovedViews({});
+    setStyleSpec(null);
+    setPendingResult(null);
   };
 
   const isFormValid =
-    imageFile && productName.trim() && dimensions.width && dimensions.height && dimensions.depth;
+    imageFile &&
+    productName.trim() &&
+    dimensions.width &&
+    dimensions.height &&
+    dimensions.depth;
 
   return (
     <div className="min-h-full bg-gray-50">
@@ -339,7 +431,8 @@ export default function Home() {
           Elevation Drawing Generator
         </h1>
         <p className="text-sm text-gray-700">
-          Generate AI elevation drawings validated for dimensional accuracy
+          Generate production-quality AI elevation drawings with sequential
+          approval
         </p>
       </header>
 
@@ -348,7 +441,10 @@ export default function Home() {
           <div className="max-w-2xl mx-auto space-y-6">
             <div className="bg-white rounded-lg border p-6 space-y-5">
               <div>
-                <label htmlFor="product-name" className="block text-sm font-medium text-gray-700 mb-1">
+                <label
+                  htmlFor="product-name"
+                  className="block text-sm font-medium text-gray-700 mb-1"
+                >
                   Product Name
                 </label>
                 <input
@@ -374,10 +470,15 @@ export default function Home() {
               <DimensionForm
                 dimensions={dimensions}
                 onChange={setDimensions}
+                imageBase64={imageBase64Ref.current || undefined}
+                productName={productName || undefined}
               />
 
               <div>
-                <label htmlFor="max-iterations" className="block text-sm font-medium text-gray-700 mb-1">
+                <label
+                  htmlFor="max-iterations"
+                  className="block text-sm font-medium text-gray-700 mb-1"
+                >
                   Max Iterations per View
                 </label>
                 <div className="flex items-center gap-3">
@@ -387,7 +488,9 @@ export default function Home() {
                     min={1}
                     max={20}
                     value={maxIterations}
-                    onChange={(e) => setMaxIterations(parseInt(e.target.value))}
+                    onChange={(e) =>
+                      setMaxIterations(parseInt(e.target.value))
+                    }
                     className="flex-1"
                   />
                   <span className="text-sm font-mono w-8 text-center">
@@ -416,10 +519,11 @@ export default function Home() {
             />
             <div className="text-center">
               <h2 className="text-lg font-semibold mb-1">
-                Generating Drawings
+                Generating: {currentView ? currentView.charAt(0).toUpperCase() + currentView.slice(1) : ""} View
               </h2>
               <p className="text-sm text-gray-700">
-                Each view is being generated and validated in parallel
+                Step {currentViewIndex + 1} of {VIEW_SEQUENCE.length} — Each
+                view is generated and validated before you review it
               </p>
             </div>
             <ProgressTracker
@@ -427,6 +531,55 @@ export default function Home() {
               debugLogs={debugLogs}
               crossValidationStatus={crossValidationStatus}
               crossValidationResult={crossValidationResult}
+              currentView={currentView}
+            />
+          </div>
+        )}
+
+        {appState === "awaiting_approval" && pendingResult && currentView && (
+          <div className="space-y-6">
+            <InputSummary
+              productName={productName}
+              imagePreview={imagePreview}
+              dimensions={dimensions}
+            />
+            <div className="text-center">
+              <h2 className="text-lg font-semibold mb-1">
+                Review & Approve
+              </h2>
+              <p className="text-sm text-gray-700">
+                Step {currentViewIndex + 1} of {VIEW_SEQUENCE.length} —
+                Approve this view to continue to the next
+              </p>
+            </div>
+            {errorMessage && (
+              <div className="bg-red-50 border border-red-200 rounded-lg px-4 py-3 flex items-start gap-3">
+                <span className="text-red-600 text-lg leading-none">
+                  &#10007;
+                </span>
+                <div className="flex-1 min-w-0">
+                  <p className="text-sm font-medium text-red-800">
+                    Something went wrong
+                  </p>
+                  <p className="text-sm text-red-700 mt-0.5">
+                    {errorMessage}
+                  </p>
+                </div>
+                <button
+                  onClick={() => setErrorMessage(null)}
+                  className="text-red-400 hover:text-red-600 text-sm"
+                  aria-label="Dismiss error"
+                >
+                  &#10005;
+                </button>
+              </div>
+            )}
+            <ApprovalGate
+              currentView={currentView}
+              result={pendingResult}
+              approvedViews={approvedViews}
+              onApprove={handleApprove}
+              onReject={handleReject}
             />
           </div>
         )}
@@ -440,10 +593,16 @@ export default function Home() {
             />
             {errorMessage && (
               <div className="bg-red-50 border border-red-200 rounded-lg px-4 py-3 flex items-start gap-3">
-                <span className="text-red-600 text-lg leading-none">&#10007;</span>
+                <span className="text-red-600 text-lg leading-none">
+                  &#10007;
+                </span>
                 <div className="flex-1 min-w-0">
-                  <p className="text-sm font-medium text-red-800">Something went wrong</p>
-                  <p className="text-sm text-red-700 mt-0.5">{errorMessage}</p>
+                  <p className="text-sm font-medium text-red-800">
+                    Something went wrong
+                  </p>
+                  <p className="text-sm text-red-700 mt-0.5">
+                    {errorMessage}
+                  </p>
                 </div>
                 <button
                   onClick={() => setErrorMessage(null)}
@@ -460,6 +619,7 @@ export default function Home() {
               onFeedback={(view) => setFeedbackView(view)}
               iteratingView={iteratingView}
               debugLogs={debugLogs}
+              dimensions={dimensions}
             />
             <div className="text-center">
               <button
