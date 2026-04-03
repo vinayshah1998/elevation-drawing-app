@@ -28,7 +28,7 @@ export default function DebugPanel({ entries }: DebugPanelProps) {
         const prefix = `iter-${entry.iteration}`;
         return (
           <div
-            key={entry.iteration}
+            key={`${entry.iteration}-${entry.timestamp}`}
             className="border border-gray-200 rounded bg-gray-50 text-xs"
           >
             <div className="px-3 py-2 font-semibold text-gray-700 border-b border-gray-200 flex items-center justify-between">

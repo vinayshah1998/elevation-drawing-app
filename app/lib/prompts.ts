@@ -1,4 +1,4 @@
-import { Dimensions, ViewType } from "./types";
+import { Dimensions, FurnitureComponent, ViewType } from "./types";
 
 function formatDimensions(dimensions: Dimensions, view: ViewType): string {
   const lines: string[] = [];
@@ -75,6 +75,25 @@ function escalatePersistentIssues(
     );
 }
 
+function formatSubMeasurements(
+  components: FurnitureComponent[],
+  view: ViewType
+): string {
+  const visible = components.filter((c) => c.visibleInViews.includes(view));
+  if (visible.length === 0) return "";
+
+  const lines = visible.map((c) => {
+    const pctStart = Math.round(c.startProportion * 100);
+    const pctEnd = Math.round(c.endProportion * 100);
+    return `- ${c.label}: ${c.valueCm}cm (spans ${pctStart}%–${pctEnd}% of overall ${c.measurementType})`;
+  });
+
+  return `\n\nSUB-MEASUREMENT DIMENSION LINES (must ALSO appear in the drawing with labeled dimension lines):
+${lines.join("\n")}
+
+Each sub-measurement must have its own dimension line with arrows, placed alongside the drawing (not overlapping the overall dimension lines). Use the position percentages to place them accurately relative to the product outline. Stack sub-measurements on the opposite side from the overall dimensions where possible (e.g., overall height on the left, sub-measurements on the right).`;
+}
+
 export function getGenerationPrompt(
   view: ViewType,
   productName: string,
@@ -82,7 +101,8 @@ export function getGenerationPrompt(
   corrections?: string[],
   humanFeedback?: string,
   correctionHistory?: { iteration: number; issues: string[] }[],
-  crossValidationCorrections?: string[]
+  crossValidationCorrections?: string[],
+  components?: FurnitureComponent[]
 ): string {
   const dimText = formatDimensions(dimensions, view);
   const viewDesc = VIEW_DESCRIPTIONS[view];
@@ -108,6 +128,10 @@ The drawing MUST include these exact dimensions as labeled dimension lines:
 ${dimText}
 
 Only label dimensions that are visible/measurable from this viewing angle. If a custom dimension cannot be shown from this view, omit it.`;
+
+  if (components && components.length > 0) {
+    prompt += formatSubMeasurements(components, view);
+  }
 
   // Issue 6: Corrections BEFORE style requirements for higher weight
   if (correctionHistory && correctionHistory.length > 0) {
@@ -166,7 +190,8 @@ export function getValidationPrompt(
   productName: string,
   dimensions: Dimensions,
   view: ViewType,
-  humanFeedback?: string
+  humanFeedback?: string,
+  components?: FurnitureComponent[]
 ): string {
   const allDims: Record<string, number> = {};
 
@@ -183,6 +208,13 @@ export function getValidationPrompt(
 
   for (const [key, value] of Object.entries(dimensions.custom)) {
     allDims[key] = value;
+  }
+
+  if (components && components.length > 0) {
+    const visible = components.filter((c) => c.visibleInViews.includes(view));
+    for (const c of visible) {
+      allDims[c.label] = c.valueCm;
+    }
   }
 
   const dimLines = Object.entries(allDims)

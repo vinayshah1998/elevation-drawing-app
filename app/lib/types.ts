@@ -55,7 +55,11 @@ export interface SSEEvent {
     | "debug_log"
     | "cross_validating"
     | "cross_validation_failed"
-    | "cross_validation_passed";
+    | "cross_validation_passed"
+    | "pass1_complete"
+    | "analyzing_view"
+    | "reconciling"
+    | "reconciled";
   iteration?: number;
   maxIterations?: number;
   issues?: string[];
@@ -67,6 +71,8 @@ export interface SSEEvent {
   crossValidation?: CrossValidationResult;
   outerIteration?: number;
   maxOuterIterations?: number;
+  pass?: 1 | 2;
+  components?: FurnitureComponent[];
 }
 
 export interface ViewStatus {

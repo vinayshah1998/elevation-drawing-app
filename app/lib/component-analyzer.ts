@@ -186,3 +186,143 @@ function getDefaultViews(measurementType: "height" | "width" | "depth"): ViewTyp
     case "depth": return ["side", "top"];
   }
 }
+
+const VIEW_AXES: Record<ViewType, { horizontal: "width" | "depth"; vertical: "height" | "depth" }> = {
+  front: { horizontal: "width", vertical: "height" },
+  side: { horizontal: "depth", vertical: "height" },
+  back: { horizontal: "width", vertical: "height" },
+  top: { horizontal: "width", vertical: "depth" },
+};
+
+/**
+ * Analyze a single generated elevation image to discover sub-measurements
+ * visible in that specific view. Returns components scoped to that view.
+ */
+export async function analyzeViewComponents(
+  viewImageBase64: string,
+  view: ViewType,
+  productName: string,
+  dimensions: Dimensions
+): Promise<FurnitureComponent[]> {
+  const axes = VIEW_AXES[view];
+  const horizDim = dimensions[axes.horizontal];
+  const vertDim = dimensions[axes.vertical];
+
+  const prompt = `You are an expert furniture analyst. You are looking at a ${view} elevation drawing of "${productName}".
+
+Overall dimensions for this view:
+- Horizontal axis (${axes.horizontal}): ${horizDim}cm
+- Vertical axis (${axes.vertical}): ${vertDim}cm
+
+Identify ALL measurable sub-components visible in this drawing. For each, estimate its proportional position along the relevant axis.
+
+Common sub-measurements to look for (include all that apply):
+- Leg height (from floor to bottom of seat/frame)
+- Seat height (from floor to top of seat surface)
+- Seat depth or seat width (depending on view)
+- Arm height (from floor to top of armrest)
+- Back height (from seat surface to top of backrest)
+- Cushion thickness
+- Apron/rail height
+- Table top thickness
+- Shelf heights, drawer heights
+- Any other clearly identifiable sub-measurement
+
+Respond with ONLY valid JSON (no markdown, no code fences):
+{
+  "components": [
+    {
+      "id": "leg_height",
+      "name": "Leg",
+      "label": "Leg Height",
+      "measurementType": "${axes.vertical}",
+      "startProportion": 0.0,
+      "endProportion": 0.15
+    }
+  ]
+}
+
+Rules:
+- measurementType must be either "${axes.horizontal}" or "${axes.vertical}" depending on which axis the measurement runs along
+- For ${axes.vertical} measurements: 0.0 = bottom, 1.0 = top
+- For ${axes.horizontal} measurements: 0.0 = left, 1.0 = right
+- All proportions must be between 0.0 and 1.0
+- startProportion must be less than endProportion
+- Include ONLY components you can clearly identify in this drawing
+- Be conservative — it's better to be slightly off than wildly wrong`;
+
+  const message = await anthropic.messages.create({
+    model: "claude-sonnet-4-20250514",
+    max_tokens: 4096,
+    messages: [
+      {
+        role: "user",
+        content: [
+          {
+            type: "image",
+            source: {
+              type: "base64",
+              media_type: detectMediaType(viewImageBase64),
+              data: viewImageBase64,
+            },
+          },
+          {
+            type: "text",
+            text: prompt,
+          },
+        ],
+      },
+      {
+        role: "assistant",
+        content: "{",
+      },
+    ],
+  });
+
+  const rawText =
+    message.content[0].type === "text" ? message.content[0].text : "";
+  const responseText = "{" + rawText;
+
+  let parsed: Record<string, unknown>;
+  try {
+    parsed = JSON.parse(responseText);
+  } catch {
+    const jsonMatch = responseText.match(/\{[\s\S]*\}/);
+    if (jsonMatch) {
+      parsed = JSON.parse(jsonMatch[0]);
+    } else {
+      return [];
+    }
+  }
+
+  const components: FurnitureComponent[] = [];
+  if (Array.isArray(parsed.components)) {
+    for (const c of parsed.components as Record<string, unknown>[]) {
+      const measurementType = String(c.measurementType || axes.vertical) as "height" | "width" | "depth";
+      const startProportion = clamp(Number(c.startProportion) || 0, 0, 1);
+      const endProportion = clamp(Number(c.endProportion) || 0, 0, 1);
+
+      if (endProportion <= startProportion) continue;
+
+      const overallDim =
+        measurementType === "height" ? dimensions.height :
+        measurementType === "width" ? dimensions.width :
+        dimensions.depth;
+
+      const valueCm = Math.round((endProportion - startProportion) * overallDim * 10) / 10;
+
+      components.push({
+        id: String(c.id || `${view}_component_${components.length}`),
+        name: String(c.name || ""),
+        label: String(c.label || ""),
+        measurementType,
+        startProportion,
+        endProportion,
+        valueCm,
+        visibleInViews: [view],
+      });
+    }
+  }
+
+  return components;
+}

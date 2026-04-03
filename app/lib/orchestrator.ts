@@ -1,7 +1,9 @@
 import { generateElevation } from "./openai-generator";
 import { validateDrawing } from "./claude-validator";
 import { getGenerationPrompt, getValidationPrompt } from "./prompts";
-import { Dimensions, ViewType, ViewResult, SSEEvent } from "./types";
+import { analyzeViewComponents } from "./component-analyzer";
+import { reconcileComponents } from "./component-reconciler";
+import { Dimensions, FurnitureComponent, ViewType, ViewResult, SSEEvent } from "./types";
 
 export async function processView(
   view: ViewType,
@@ -11,7 +13,8 @@ export async function processView(
   maxIterations: number,
   onEvent: (event: SSEEvent) => void,
   humanFeedback?: string,
-  crossValidationCorrections?: string[]
+  crossValidationCorrections?: string[],
+  components?: FurnitureComponent[]
 ): Promise<ViewResult> {
   // Issue 15: Maintain running correction history across all iterations
   const correctionHistory: { iteration: number; issues: string[] }[] = [];
@@ -39,7 +42,8 @@ export async function processView(
       undefined, // single corrections param unused when history provided
       humanFeedback,
       correctionHistory.length > 0 ? correctionHistory : undefined,
-      crossValidationCorrections
+      crossValidationCorrections,
+      components
     );
 
     try {
@@ -68,7 +72,8 @@ export async function processView(
       productName,
       dimensions,
       view,
-      humanFeedback
+      humanFeedback,
+      components
     );
 
     try {
@@ -153,5 +158,116 @@ export async function processView(
     imageBase64: lastImageBase64,
     validation: lastValidation,
     iterations: maxIterations,
+  };
+}
+
+/**
+ * Two-pass generation:
+ * 1. Generate base elevation images with overall dimensions only
+ * 2. Analyze each view for sub-measurements
+ * 3. Reconcile across views for consistency
+ * 4. Regenerate with sub-measurements included
+ */
+export async function processViewsTwoPass(
+  views: ViewType[],
+  productImageBytes: Buffer,
+  originalImageBase64: string,
+  productName: string,
+  dimensions: Dimensions,
+  maxIterations: number,
+  onEvent: (event: SSEEvent) => void
+): Promise<{ results: Record<ViewType, ViewResult>; components: FurnitureComponent[] }> {
+  const viewResults: Record<string, ViewResult> = {};
+
+  // --- Pass 1: Generate base images (overall dimensions only) ---
+  const pass1Results = await Promise.all(
+    views.map((view) =>
+      processView(
+        view,
+        productImageBytes,
+        productName,
+        dimensions,
+        maxIterations,
+        (event) => onEvent({ ...event, pass: 1 }),
+      )
+    )
+  );
+
+  for (const result of pass1Results) {
+    viewResults[result.view] = result;
+    onEvent({
+      view: result.view,
+      status: "pass1_complete",
+      image: result.imageBase64,
+      pass: 1,
+    });
+  }
+
+  // --- Per-view analysis: discover sub-measurements from each generated image ---
+  const perViewComponents: Record<ViewType, FurnitureComponent[]> = {
+    front: [], side: [], back: [], top: [],
+  };
+
+  const analysisResults = await Promise.all(
+    views.map(async (view) => {
+      const result = viewResults[view];
+      if (!result?.imageBase64) return { view, components: [] };
+
+      onEvent({ view, status: "analyzing_view" });
+
+      const components = await analyzeViewComponents(
+        result.imageBase64,
+        view,
+        productName,
+        dimensions
+      );
+
+      return { view, components };
+    })
+  );
+
+  for (const { view, components } of analysisResults) {
+    perViewComponents[view] = components;
+  }
+
+  // --- Reconciliation: merge into one consistent set ---
+  onEvent({ status: "reconciling" });
+
+  const reconciledComponents = await reconcileComponents(
+    perViewComponents,
+    originalImageBase64,
+    productName,
+    dimensions
+  );
+
+  onEvent({
+    status: "reconciled",
+    components: reconciledComponents,
+  });
+
+  // --- Pass 2: Regenerate with reconciled sub-measurements ---
+  const pass2Results = await Promise.all(
+    views.map((view) =>
+      processView(
+        view,
+        productImageBytes,
+        productName,
+        dimensions,
+        maxIterations,
+        (event) => onEvent({ ...event, pass: 2 }),
+        undefined,
+        undefined,
+        reconciledComponents
+      )
+    )
+  );
+
+  for (const result of pass2Results) {
+    viewResults[result.view] = result;
+  }
+
+  return {
+    results: viewResults as Record<ViewType, ViewResult>,
+    components: reconciledComponents,
   };
 }

@@ -75,6 +75,11 @@ export default function Home() {
     { ...EMPTY_DEBUG_LOGS }
   );
 
+  // Two-pass phase tracking
+  const [twoPassPhase, setTwoPassPhase] = useState<
+    "idle" | "pass1" | "analyzing" | "reconciling" | "pass2"
+  >("idle");
+
   // Cross-validation state
   const [crossValidationStatus, setCrossValidationStatus] = useState<
     "idle" | "validating" | "passed" | "failed"
@@ -147,7 +152,7 @@ export default function Home() {
           try {
             const event: SSEEvent = JSON.parse(line.slice(6));
 
-            // Handle cross-validation events (no view)
+            // Handle global events (no view required)
             if (
               event.status === "cross_validating" ||
               event.status === "cross_validation_passed" ||
@@ -169,8 +174,31 @@ export default function Home() {
               continue;
             }
 
+            // Handle two-pass global events
+            if (event.status === "reconciling") {
+              setTwoPassPhase("reconciling");
+              continue;
+            }
+            if (event.status === "reconciled") {
+              setTwoPassPhase("pass2");
+              if (event.components) {
+                setComponents(event.components);
+              }
+              continue;
+            }
+
             // Per-view events require event.view
             if (!event.view) continue;
+
+            // Handle two-pass per-view events
+            if (event.status === "pass1_complete") {
+              setTwoPassPhase("analyzing");
+              continue;
+            }
+            if (event.status === "analyzing_view") {
+              setTwoPassPhase("analyzing");
+              continue;
+            }
 
             // Handle debug log entries
             if (event.status === "debug_log" && event.debugEntry) {
@@ -233,12 +261,16 @@ export default function Home() {
     setDebugLogs({ front: [], side: [], back: [], top: [] });
     setCrossValidationStatus("idle");
     setCrossValidationResult(null);
+    setTwoPassPhase(components.length > 0 ? "idle" : "pass1");
 
     const formData = new FormData();
     formData.append("image", imageFile);
     formData.append("productName", productName);
     formData.append("dimensions", JSON.stringify(dimensions));
     formData.append("maxIterations", String(maxIterations));
+    if (components.length > 0) {
+      formData.append("components", JSON.stringify(components));
+    }
 
     try {
       const response = await fetch("/api/generate", {
@@ -278,6 +310,7 @@ export default function Home() {
           dimensions,
           view,
           previousImage: results[view]?.imageBase64 || "",
+          ...(components.length > 0 && { components }),
         }),
       });
 
@@ -315,6 +348,7 @@ export default function Home() {
           view,
           previousImage: results[view]?.imageBase64 || "",
           humanFeedback: feedback,
+          ...(components.length > 0 && { components }),
         }),
       });
 
@@ -340,6 +374,7 @@ export default function Home() {
     setDebugLogs({ front: [], side: [], back: [], top: [] });
     setCrossValidationStatus("idle");
     setCrossValidationResult(null);
+    setTwoPassPhase("idle");
     setComponents([]);
     setSvgResults({});
   };
@@ -598,6 +633,13 @@ export default function Home() {
               >
                 Generate SVG/DXF Drawings
               </button>
+              <button
+                onClick={handleGenerate}
+                disabled={!imageFile || components.length === 0}
+                className="flex-1 py-3 bg-emerald-600 text-white font-medium rounded-lg hover:bg-emerald-700 disabled:bg-gray-300 disabled:cursor-not-allowed transition-colors"
+              >
+                Generate AI Drawings
+              </button>
             </div>
           </div>
         )}
@@ -613,8 +655,43 @@ export default function Home() {
               <h2 className="text-lg font-semibold mb-1">
                 Generating Drawings
               </h2>
+              {twoPassPhase !== "idle" && (
+                <div className="flex justify-center gap-2 mb-2">
+                  {(["pass1", "analyzing", "reconciling", "pass2"] as const).map((phase) => {
+                    const labels = {
+                      pass1: "Base drawings",
+                      analyzing: "Analyzing sub-measurements",
+                      reconciling: "Reconciling measurements",
+                      pass2: "Final drawings with sub-measurements",
+                    };
+                    const phaseOrder = ["pass1", "analyzing", "reconciling", "pass2"];
+                    const currentIdx = phaseOrder.indexOf(twoPassPhase);
+                    const thisIdx = phaseOrder.indexOf(phase);
+                    const isDone = thisIdx < currentIdx;
+                    const isActive = phase === twoPassPhase;
+                    return (
+                      <span
+                        key={phase}
+                        className={`text-xs px-2 py-1 rounded-full ${
+                          isActive
+                            ? "bg-blue-100 text-blue-700 font-medium"
+                            : isDone
+                            ? "bg-green-100 text-green-700"
+                            : "bg-gray-100 text-gray-500"
+                        }`}
+                      >
+                        {isDone ? "\u2713 " : ""}{labels[phase]}
+                      </span>
+                    );
+                  })}
+                </div>
+              )}
               <p className="text-sm text-gray-700">
-                Each view is being generated and validated in parallel
+                {twoPassPhase === "pass1" && "Pass 1: Generating base elevation drawings..."}
+                {twoPassPhase === "analyzing" && "Analyzing each view for sub-measurements..."}
+                {twoPassPhase === "reconciling" && "Reconciling measurements across views for consistency..."}
+                {twoPassPhase === "pass2" && "Pass 2: Regenerating with sub-measurement labels..."}
+                {twoPassPhase === "idle" && "Each view is being generated and validated in parallel"}
               </p>
             </div>
             <ProgressTracker

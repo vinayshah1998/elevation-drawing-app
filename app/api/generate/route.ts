@@ -1,10 +1,10 @@
 import { NextRequest } from "next/server";
-import { processView } from "@/app/lib/orchestrator";
+import { processView, processViewsTwoPass } from "@/app/lib/orchestrator";
 import {
   crossValidateViews,
   getCrossValidationPrompt,
 } from "@/app/lib/cross-validator";
-import { Dimensions, ViewType, ViewResult, SSEEvent } from "@/app/lib/types";
+import { Dimensions, FurnitureComponent, ViewType, ViewResult, SSEEvent } from "@/app/lib/types";
 
 export const maxDuration = 300;
 
@@ -20,6 +20,15 @@ export async function POST(request: NextRequest) {
       "10",
     10
   );
+  const componentsJson = formData.get("components") as string | null;
+  let components: FurnitureComponent[] | undefined;
+  if (componentsJson) {
+    try {
+      components = JSON.parse(componentsJson);
+    } catch {
+      // Ignore invalid components — proceed without sub-measurements
+    }
+  }
 
   if (!imageFile || !productName || !dimensionsJson) {
     return new Response(
@@ -53,176 +62,20 @@ export async function POST(request: NextRequest) {
       }
 
       const views: ViewType[] = ["front", "side", "back", "top"];
-      const maxOuterIterations = 2;
 
       try {
-        let viewResults: Record<ViewType, ViewResult | null> = {
-          front: null,
-          side: null,
-          back: null,
-          top: null,
-        };
-
-        for (
-          let outerIteration = 1;
-          outerIteration <= maxOuterIterations;
-          outerIteration++
-        ) {
-          // Determine which views need (re-)generation
-          const viewsToRun =
-            outerIteration === 1
-              ? views
-              : views.filter((v) => viewResults[v] === null);
-
-          if (viewsToRun.length === 0) break;
-
-          // Run views in parallel
-          const results = await Promise.all(
-            viewsToRun.map((view) =>
-              processView(
-                view,
-                imageBuffer,
-                productName,
-                dimensions,
-                maxIterations,
-                sendEvent,
-                undefined,
-                // Pass cross-validation corrections for re-runs
-                outerIteration > 1
-                  ? (viewResults[view] as unknown as { _crossCorrections?: string[] })?._crossCorrections
-                  : undefined
-              )
-            )
+        if (components && components.length > 0) {
+          // Single-pass: components already provided (from manual analysis)
+          await singlePassGenerate(
+            views, imageBuffer, imageBase64, productName,
+            dimensions, maxIterations, components, sendEvent
           );
-
-          for (const result of results) {
-            viewResults[result.view] = result;
-          }
-
-          // After first pass, check if all 3 views completed
-          const allComplete = views.every((v) => viewResults[v] !== null);
-          if (!allComplete) break;
-
-          // Cross-validate all 3 views
-          sendEvent({
-            status: "cross_validating",
-            outerIteration,
-            maxOuterIterations,
-          });
-
-          const crossPrompt = getCrossValidationPrompt(
-            productName,
-            dimensions
+        } else {
+          // Two-pass: discover sub-measurements automatically
+          await processViewsTwoPass(
+            views, imageBuffer, imageBase64, productName,
+            dimensions, maxIterations, sendEvent
           );
-          const { result: crossResult } = await crossValidateViews(
-            imageBase64,
-            viewResults.front!.imageBase64,
-            viewResults.side!.imageBase64,
-            viewResults.back!.imageBase64,
-            viewResults.top!.imageBase64,
-            crossPrompt
-          );
-
-          if (crossResult.passed) {
-            sendEvent({
-              status: "cross_validation_passed",
-              crossValidation: crossResult,
-              outerIteration,
-              maxOuterIterations,
-            });
-            break;
-          }
-
-          // Cross-validation failed
-          sendEvent({
-            status: "cross_validation_failed",
-            crossValidation: crossResult,
-            outerIteration,
-            maxOuterIterations,
-          });
-
-          // If this is the last outer iteration, don't re-run
-          if (outerIteration >= maxOuterIterations) break;
-
-          // Mark views that need corrections as null so they get re-run
-          // Store the corrections for use in the next iteration
-          const affectedViews = Object.keys(
-            crossResult.perViewCorrections
-          ) as ViewType[];
-
-          for (const view of affectedViews) {
-            const corrections = crossResult.perViewCorrections[view];
-            if (corrections && corrections.length > 0) {
-              // Store corrections and mark for re-run by using a wrapper
-              viewResults[view] = null;
-              // We need to pass corrections through - use a closure approach
-              // by re-running processView with corrections in the next loop iteration
-            }
-          }
-
-          // Re-run affected views with cross-validation corrections
-          if (affectedViews.length > 0) {
-            const rerunResults = await Promise.all(
-              affectedViews
-                .filter(
-                  (v) => crossResult.perViewCorrections[v]?.length
-                )
-                .map((view) =>
-                  processView(
-                    view,
-                    imageBuffer,
-                    productName,
-                    dimensions,
-                    maxIterations,
-                    sendEvent,
-                    undefined,
-                    crossResult.perViewCorrections[view]
-                  )
-                )
-            );
-
-            for (const result of rerunResults) {
-              viewResults[result.view] = result;
-            }
-
-            // Do another cross-validation if we still have outer iterations
-            if (outerIteration < maxOuterIterations) {
-              sendEvent({
-                status: "cross_validating",
-                outerIteration: outerIteration + 1,
-                maxOuterIterations,
-              });
-
-              const { result: revalidation } = await crossValidateViews(
-                imageBase64,
-                viewResults.front!.imageBase64,
-                viewResults.side!.imageBase64,
-                viewResults.back!.imageBase64,
-                viewResults.top!.imageBase64,
-                crossPrompt
-              );
-
-              if (revalidation.passed) {
-                sendEvent({
-                  status: "cross_validation_passed",
-                  crossValidation: revalidation,
-                  outerIteration: outerIteration + 1,
-                  maxOuterIterations,
-                });
-              } else {
-                sendEvent({
-                  status: "cross_validation_failed",
-                  crossValidation: revalidation,
-                  outerIteration: outerIteration + 1,
-                  maxOuterIterations,
-                });
-              }
-            }
-
-            break; // Done after re-run + re-validate
-          }
-
-          break; // No affected views, done
         }
       } catch (err) {
         const errorMsg =
@@ -245,4 +98,156 @@ export async function POST(request: NextRequest) {
       Connection: "keep-alive",
     },
   });
+}
+
+/** Single-pass generation with pre-provided components + cross-validation */
+async function singlePassGenerate(
+  views: ViewType[],
+  imageBuffer: Buffer,
+  imageBase64: string,
+  productName: string,
+  dimensions: Dimensions,
+  maxIterations: number,
+  components: FurnitureComponent[],
+  sendEvent: (event: SSEEvent) => void
+) {
+  const maxOuterIterations = 2;
+  let viewResults: Record<ViewType, ViewResult | null> = {
+    front: null, side: null, back: null, top: null,
+  };
+
+  for (
+    let outerIteration = 1;
+    outerIteration <= maxOuterIterations;
+    outerIteration++
+  ) {
+    const viewsToRun =
+      outerIteration === 1
+        ? views
+        : views.filter((v) => viewResults[v] === null);
+
+    if (viewsToRun.length === 0) break;
+
+    const results = await Promise.all(
+      viewsToRun.map((view) =>
+        processView(
+          view, imageBuffer, productName, dimensions,
+          maxIterations, sendEvent, undefined,
+          outerIteration > 1
+            ? (viewResults[view] as unknown as { _crossCorrections?: string[] })?._crossCorrections
+            : undefined,
+          components
+        )
+      )
+    );
+
+    for (const result of results) {
+      viewResults[result.view] = result;
+    }
+
+    const allComplete = views.every((v) => viewResults[v] !== null);
+    if (!allComplete) break;
+
+    sendEvent({
+      status: "cross_validating",
+      outerIteration,
+      maxOuterIterations,
+    });
+
+    const crossPrompt = getCrossValidationPrompt(productName, dimensions, components);
+    const { result: crossResult } = await crossValidateViews(
+      imageBase64,
+      viewResults.front!.imageBase64,
+      viewResults.side!.imageBase64,
+      viewResults.back!.imageBase64,
+      viewResults.top!.imageBase64,
+      crossPrompt
+    );
+
+    if (crossResult.passed) {
+      sendEvent({
+        status: "cross_validation_passed",
+        crossValidation: crossResult,
+        outerIteration,
+        maxOuterIterations,
+      });
+      break;
+    }
+
+    sendEvent({
+      status: "cross_validation_failed",
+      crossValidation: crossResult,
+      outerIteration,
+      maxOuterIterations,
+    });
+
+    if (outerIteration >= maxOuterIterations) break;
+
+    const affectedViews = Object.keys(
+      crossResult.perViewCorrections
+    ) as ViewType[];
+
+    for (const view of affectedViews) {
+      const corrections = crossResult.perViewCorrections[view];
+      if (corrections && corrections.length > 0) {
+        viewResults[view] = null;
+      }
+    }
+
+    if (affectedViews.length > 0) {
+      const rerunResults = await Promise.all(
+        affectedViews
+          .filter((v) => crossResult.perViewCorrections[v]?.length)
+          .map((view) =>
+            processView(
+              view, imageBuffer, productName, dimensions,
+              maxIterations, sendEvent, undefined,
+              crossResult.perViewCorrections[view],
+              components
+            )
+          )
+      );
+
+      for (const result of rerunResults) {
+        viewResults[result.view] = result;
+      }
+
+      if (outerIteration < maxOuterIterations) {
+        sendEvent({
+          status: "cross_validating",
+          outerIteration: outerIteration + 1,
+          maxOuterIterations,
+        });
+
+        const { result: revalidation } = await crossValidateViews(
+          imageBase64,
+          viewResults.front!.imageBase64,
+          viewResults.side!.imageBase64,
+          viewResults.back!.imageBase64,
+          viewResults.top!.imageBase64,
+          crossPrompt
+        );
+
+        if (revalidation.passed) {
+          sendEvent({
+            status: "cross_validation_passed",
+            crossValidation: revalidation,
+            outerIteration: outerIteration + 1,
+            maxOuterIterations,
+          });
+        } else {
+          sendEvent({
+            status: "cross_validation_failed",
+            crossValidation: revalidation,
+            outerIteration: outerIteration + 1,
+            maxOuterIterations,
+          });
+        }
+      }
+
+      break;
+    }
+
+    break;
+  }
 }

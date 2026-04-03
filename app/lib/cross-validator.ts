@@ -1,13 +1,22 @@
 import Anthropic from "@anthropic-ai/sdk";
-import { Dimensions, CrossValidationResult, ViewType } from "./types";
+import { Dimensions, CrossValidationResult, FurnitureComponent, ViewType } from "./types";
 import { detectMediaType } from "./image-utils";
 
 const anthropic = new Anthropic();
 
 export function getCrossValidationPrompt(
   productName: string,
-  dimensions: Dimensions
+  dimensions: Dimensions,
+  components?: FurnitureComponent[]
 ): string {
+  let subMeasurementSection = "";
+  if (components && components.length > 0) {
+    const lines = components.map(
+      (c) => `- ${c.label}: ${c.valueCm}cm (${c.measurementType}, visible in: ${c.visibleInViews.join(", ")})`
+    );
+    subMeasurementSection = `\n\nSub-measurements that should also be labeled:\n${lines.join("\n")}`;
+  }
+
   return `You are a quality control reviewer for technical product elevation drawings.
 
 You are being shown 5 images:
@@ -23,7 +32,7 @@ All drawings are of "${productName}" with these dimensions:
 - Depth: ${dimensions.depth}cm
 ${Object.entries(dimensions.custom)
   .map(([k, v]) => `- ${k}: ${v}cm`)
-  .join("\n")}
+  .join("\n")}${subMeasurementSection}
 
 Your task is to check CROSS-VIEW CONSISTENCY:
 1. Height must match across front, side, and back views (all should show the same height)
@@ -31,6 +40,7 @@ Your task is to check CROSS-VIEW CONSISTENCY:
 3. Depth must match between side and top views
 4. All 4 views must depict the same product with consistent proportions
 5. The drawings should be consistent with the original product photograph
+6. Sub-measurement dimension lines (if present) must be consistent across views that share the same measurement
 
 Respond with ONLY valid JSON (no markdown, no code fences):
 {

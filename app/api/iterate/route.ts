@@ -1,6 +1,6 @@
 import { NextRequest } from "next/server";
 import { processView } from "@/app/lib/orchestrator";
-import { IterateRequest, SSEEvent } from "@/app/lib/types";
+import { FurnitureComponent, IterateRequest, SSEEvent } from "@/app/lib/types";
 
 export const maxDuration = 300;
 
@@ -16,6 +16,7 @@ export async function POST(request: NextRequest) {
   }
 
   const { image, productName, dimensions, view, humanFeedback } = body;
+  const components: FurnitureComponent[] | undefined = (body as unknown as Record<string, unknown>).components as FurnitureComponent[] | undefined;
 
   if (!image || !productName || !dimensions || !view) {
     return new Response(
@@ -44,7 +45,9 @@ export async function POST(request: NextRequest) {
           dimensions,
           1, // Single iteration for "one more iteration"
           sendEvent,
-          humanFeedback
+          humanFeedback,
+          undefined,
+          components
         );
       } catch (err) {
         const errorMsg =
