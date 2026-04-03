@@ -7,6 +7,8 @@ import ProgressTracker from "./components/ProgressTracker";
 import ResultsDisplay from "./components/ResultsDisplay";
 import HumanFeedbackModal from "./components/HumanFeedbackModal";
 import InputSummary from "./components/InputSummary";
+import ComponentEditor from "./components/ComponentEditor";
+import SVGPreview from "./components/SVGPreview";
 import {
   Dimensions,
   ViewType,
@@ -15,9 +17,13 @@ import {
   SSEEvent,
   DebugLogEntry,
   CrossValidationResult,
+  FurnitureComponent,
+  FurnitureAnalysis,
+  ExportResult,
 } from "./lib/types";
 
-type AppState = "input" | "processing" | "results";
+type AppState = "input" | "analyzing" | "editing_components" | "processing" | "results" | "svg_results";
+type GenerationMode = "ai" | "svg";
 
 const DEFAULT_VIEW_STATUS: ViewStatus = {
   status: "generating",
@@ -34,6 +40,7 @@ const EMPTY_DEBUG_LOGS: Record<ViewType, DebugLogEntry[]> = {
 
 export default function Home() {
   const [appState, setAppState] = useState<AppState>("input");
+  const [generationMode, setGenerationMode] = useState<GenerationMode>("svg");
 
   // Input state
   const [productName, setProductName] = useState("");
@@ -46,6 +53,12 @@ export default function Home() {
     custom: {},
   });
   const [maxIterations, setMaxIterations] = useState(10);
+
+  // Component analysis state (SVG mode)
+  const [components, setComponents] = useState<FurnitureComponent[]>([]);
+  const [analysisConfidence, setAnalysisConfidence] = useState(0);
+  const [productType, setProductType] = useState("");
+  const [svgResults, setSvgResults] = useState<Record<string, ExportResult>>({});
 
   // Processing state
   const [viewStatuses, setViewStatuses] = useState<
@@ -327,6 +340,74 @@ export default function Home() {
     setDebugLogs({ front: [], side: [], back: [], top: [] });
     setCrossValidationStatus("idle");
     setCrossValidationResult(null);
+    setComponents([]);
+    setSvgResults({});
+  };
+
+  const handleAnalyze = async () => {
+    if (!imageFile || !productName) return;
+
+    setAppState("analyzing");
+    setErrorMessage(null);
+
+    const formData = new FormData();
+    formData.append("image", imageFile);
+    formData.append("productName", productName);
+    formData.append("dimensions", JSON.stringify(dimensions));
+
+    try {
+      const response = await fetch("/api/analyze", {
+        method: "POST",
+        body: formData,
+      });
+
+      if (!response.ok) {
+        const text = await response.text().catch(() => "");
+        throw new Error(text || `Server error (${response.status})`);
+      }
+
+      const analysis: FurnitureAnalysis = await response.json();
+      setComponents(analysis.components);
+      setAnalysisConfidence(analysis.confidence);
+      setProductType(analysis.productType);
+      setAppState("editing_components");
+    } catch (err) {
+      console.error("Analysis failed:", err);
+      setErrorMessage(
+        err instanceof Error ? err.message : "Analysis failed. Please try again."
+      );
+      setAppState("input");
+    }
+  };
+
+  const handleGenerateSVG = async () => {
+    setErrorMessage(null);
+
+    try {
+      const response = await fetch("/api/generate-svg", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          productName,
+          dimensions,
+          components,
+        }),
+      });
+
+      if (!response.ok) {
+        const data = await response.json().catch(() => ({}));
+        throw new Error(data.error || `Server error (${response.status})`);
+      }
+
+      const data = await response.json();
+      setSvgResults(data.results);
+      setAppState("svg_results");
+    } catch (err) {
+      console.error("SVG generation failed:", err);
+      setErrorMessage(
+        err instanceof Error ? err.message : "SVG generation failed. Please try again."
+      );
+    }
   };
 
   const isFormValid =
@@ -376,34 +457,148 @@ export default function Home() {
                 onChange={setDimensions}
               />
 
+              {/* Generation mode toggle */}
               <div>
-                <label htmlFor="max-iterations" className="block text-sm font-medium text-gray-700 mb-1">
-                  Max Iterations per View
+                <label className="block text-sm font-medium text-gray-700 mb-2">
+                  Generation Mode
                 </label>
-                <div className="flex items-center gap-3">
-                  <input
-                    id="max-iterations"
-                    type="range"
-                    min={1}
-                    max={20}
-                    value={maxIterations}
-                    onChange={(e) => setMaxIterations(parseInt(e.target.value))}
-                    className="flex-1"
-                  />
-                  <span className="text-sm font-mono w-8 text-center">
-                    {maxIterations}
-                  </span>
+                <div className="flex gap-2">
+                  <button
+                    onClick={() => setGenerationMode("svg")}
+                    className={`flex-1 px-3 py-2 text-sm rounded-lg border transition-colors ${
+                      generationMode === "svg"
+                        ? "bg-blue-50 border-blue-300 text-blue-700 font-medium"
+                        : "bg-white border-gray-200 text-gray-600 hover:bg-gray-50"
+                    }`}
+                  >
+                    <span className="block font-medium">Technical SVG/DXF</span>
+                    <span className="block text-xs mt-0.5 opacity-75">
+                      Precise sub-measurements, CAD-compatible
+                    </span>
+                  </button>
+                  <button
+                    onClick={() => setGenerationMode("ai")}
+                    className={`flex-1 px-3 py-2 text-sm rounded-lg border transition-colors ${
+                      generationMode === "ai"
+                        ? "bg-blue-50 border-blue-300 text-blue-700 font-medium"
+                        : "bg-white border-gray-200 text-gray-600 hover:bg-gray-50"
+                    }`}
+                  >
+                    <span className="block font-medium">AI-Generated</span>
+                    <span className="block text-xs mt-0.5 opacity-75">
+                      Realistic drawings with overall dimensions
+                    </span>
+                  </button>
                 </div>
               </div>
+
+              {generationMode === "ai" && (
+                <div>
+                  <label htmlFor="max-iterations" className="block text-sm font-medium text-gray-700 mb-1">
+                    Max Iterations per View
+                  </label>
+                  <div className="flex items-center gap-3">
+                    <input
+                      id="max-iterations"
+                      type="range"
+                      min={1}
+                      max={20}
+                      value={maxIterations}
+                      onChange={(e) => setMaxIterations(parseInt(e.target.value))}
+                      className="flex-1"
+                    />
+                    <span className="text-sm font-mono w-8 text-center">
+                      {maxIterations}
+                    </span>
+                  </div>
+                </div>
+              )}
             </div>
 
-            <button
-              onClick={handleGenerate}
-              disabled={!isFormValid}
-              className="w-full py-3 bg-blue-600 text-white font-medium rounded-lg hover:bg-blue-700 disabled:bg-gray-300 disabled:cursor-not-allowed transition-colors"
-            >
-              Generate Elevation Drawings
-            </button>
+            {generationMode === "svg" ? (
+              <button
+                onClick={handleAnalyze}
+                disabled={!isFormValid}
+                className="w-full py-3 bg-blue-600 text-white font-medium rounded-lg hover:bg-blue-700 disabled:bg-gray-300 disabled:cursor-not-allowed transition-colors"
+              >
+                Analyze Components & Generate SVG
+              </button>
+            ) : (
+              <button
+                onClick={handleGenerate}
+                disabled={!isFormValid}
+                className="w-full py-3 bg-blue-600 text-white font-medium rounded-lg hover:bg-blue-700 disabled:bg-gray-300 disabled:cursor-not-allowed transition-colors"
+              >
+                Generate Elevation Drawings
+              </button>
+            )}
+          </div>
+        )}
+
+        {appState === "analyzing" && (
+          <div className="max-w-2xl mx-auto space-y-6">
+            <InputSummary
+              productName={productName}
+              imagePreview={imagePreview}
+              dimensions={dimensions}
+            />
+            <div className="text-center py-12">
+              <div className="inline-block w-8 h-8 border-2 border-blue-600 border-t-transparent rounded-full animate-spin mb-4" />
+              <h2 className="text-lg font-semibold mb-1">Analyzing Product</h2>
+              <p className="text-sm text-gray-700">
+                Identifying furniture components and proportions...
+              </p>
+            </div>
+          </div>
+        )}
+
+        {appState === "editing_components" && (
+          <div className="max-w-2xl mx-auto space-y-6">
+            <InputSummary
+              productName={productName}
+              imagePreview={imagePreview}
+              dimensions={dimensions}
+            />
+            {errorMessage && (
+              <div className="bg-red-50 border border-red-200 rounded-lg px-4 py-3 flex items-start gap-3">
+                <span className="text-red-600 text-lg leading-none">&#10007;</span>
+                <div className="flex-1 min-w-0">
+                  <p className="text-sm font-medium text-red-800">Something went wrong</p>
+                  <p className="text-sm text-red-700 mt-0.5">{errorMessage}</p>
+                </div>
+                <button
+                  onClick={() => setErrorMessage(null)}
+                  className="text-red-400 hover:text-red-600 text-sm"
+                  aria-label="Dismiss error"
+                >
+                  &#10005;
+                </button>
+              </div>
+            )}
+            <div className="bg-white rounded-lg border p-6">
+              <ComponentEditor
+                components={components}
+                dimensions={dimensions}
+                onChange={setComponents}
+                confidence={analysisConfidence}
+                productType={productType}
+              />
+            </div>
+            <div className="flex gap-3">
+              <button
+                onClick={() => setAppState("input")}
+                className="px-6 py-3 text-sm border rounded-lg hover:bg-gray-50"
+              >
+                Back
+              </button>
+              <button
+                onClick={handleGenerateSVG}
+                disabled={components.length === 0}
+                className="flex-1 py-3 bg-blue-600 text-white font-medium rounded-lg hover:bg-blue-700 disabled:bg-gray-300 disabled:cursor-not-allowed transition-colors"
+              >
+                Generate SVG/DXF Drawings
+              </button>
+            </div>
           </div>
         )}
 
@@ -462,6 +657,31 @@ export default function Home() {
               debugLogs={debugLogs}
             />
             <div className="text-center">
+              <button
+                onClick={handleStartOver}
+                className="px-6 py-2 text-sm border rounded hover:bg-gray-50"
+              >
+                Start Over
+              </button>
+            </div>
+          </div>
+        )}
+
+        {appState === "svg_results" && (
+          <div className="space-y-6">
+            <InputSummary
+              productName={productName}
+              imagePreview={imagePreview}
+              dimensions={dimensions}
+            />
+            <SVGPreview results={svgResults} />
+            <div className="flex justify-center gap-3">
+              <button
+                onClick={() => setAppState("editing_components")}
+                className="px-6 py-2 text-sm border rounded hover:bg-gray-50"
+              >
+                Edit Components
+              </button>
               <button
                 onClick={handleStartOver}
                 className="px-6 py-2 text-sm border rounded hover:bg-gray-50"
