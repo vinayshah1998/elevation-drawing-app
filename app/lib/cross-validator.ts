@@ -1,5 +1,6 @@
 import Anthropic from "@anthropic-ai/sdk";
 import { Dimensions, CrossValidationResult, ViewType } from "./types";
+import { detectMediaType } from "./image-utils";
 
 const anthropic = new Anthropic();
 
@@ -66,7 +67,7 @@ export async function crossValidateViews(
             type: "image",
             source: {
               type: "base64",
-              media_type: "image/png",
+              media_type: detectMediaType(productImageBase64),
               data: productImageBase64,
             },
           },

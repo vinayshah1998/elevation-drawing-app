@@ -1,4 +1,5 @@
 import OpenAI, { toFile } from "openai";
+import { detectMediaType } from "./image-utils";
 
 const openai = new OpenAI();
 
@@ -6,8 +7,10 @@ export async function generateElevation(
   productImageBytes: Buffer,
   prompt: string
 ): Promise<string> {
-  const imageFile = await toFile(productImageBytes, "product.png", {
-    type: "image/png",
+  const mediaType = detectMediaType(productImageBytes.toString("base64", 0, 16));
+  const ext = mediaType === "image/jpeg" ? "jpg" : mediaType === "image/webp" ? "webp" : mediaType === "image/gif" ? "gif" : "png";
+  const imageFile = await toFile(productImageBytes, `product.${ext}`, {
+    type: mediaType,
   });
 
   const response = await openai.images.edit({
